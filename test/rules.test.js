@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, expandUpcE, foodFor, productCodes, splitIngredients } from '../rules.js';
+import { cleanLabel, evaluate, expandUpcE, foodFor, misread, productCodes, splitIngredients } from '../rules.js';
 
 const en = (text, extra = {}) => ({ lang: 'en', ingredients_text: text, ...extra });
 const verdict = (product, ...foods) => evaluate(product, { foods }).verdict;
@@ -162,4 +162,19 @@ test('less common names are recognised', () => {
   assert.equal(verdict(en('unbleached flour, sugar'), 'gluten'), 'nogo');
   assert.equal(verdict(en('unbleached rice flour, sugar'), 'gluten'), 'go');
   assert.equal(verdict(en('kielbasa, salt'), 'meat'), 'nogo');
+});
+test('text read from a photo', () => {
+  assert.equal(cleanLabel('Polar\nINGREDIENTS: carbo-\nnated water,\nnatural flavors.\nDistributed by X'), 'carbonated water, natural flavors.');
+  assert.match(cleanLabel('Ingredients: corn. Distributed by X. Contains milk'), /milk/);
+  assert.match(cleanLabel('Contains wheat. Ingredients: corn'), /wheat/);
+  assert.deepEqual(misread('sugar, whcat flour', ['wheat']), ['whcat', 'wheat']);
+  assert.deepEqual(misread('mi1k powder', ['milk']), ['mi1k', 'milk']);
+  assert.deepEqual(misread('skirn rnilk', ['milk']), ['rnilk', 'milk']);
+  assert.equal(misread('wheat flour, batter, 1000', ['wheat', 'butter']), null);
+  const photo = (text, clear = true) => evaluate(en(text, { scanned: { clear } }), { foods: ['gluten', 'dairy'] }).verdict;
+  assert.equal(photo('carbonated water, natural flavors'), 'go');
+  assert.equal(photo('carbonated water, natural flavors', false), 'unknown');
+  assert.equal(photo('sugar, whcat flour'), 'unknown');
+  assert.equal(photo('sugar, wheat flour', false), 'nogo');
+  assert.equal(photo('peaches, sugar, pectin'), 'go');
 });

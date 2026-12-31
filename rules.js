@@ -154,6 +154,9 @@ const withoutTraces = (text) => text.replace(
   },
 );
 
+const unreadable = (product, texts) => (product.scanned ? 'can’t read these ingredients'
+  : texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file');
+
 /** One diet against one product: { no: ranges per text, tagged } or { unknown } or {} when it fits. */
 function checkDiet(diet, { texts: full, tags, allergens, product, readable }) {
   const texts = full.map(withoutTraces);
@@ -171,7 +174,7 @@ function checkDiet(diet, { texts: full, tags, allergens, product, readable }) {
   if (listed || tagged) return { ranges, listed };
   if (diet.certified) return { unknown: SYMBOL };
   if (diet.analysis && analysis.includes(`en:${diet.analysis}`)) return {};
-  if (!readable) return { unknown: texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file' };
+  if (!readable) return { unknown: unreadable(product, texts) };
   for (const t of texts) {
     const [m] = findMatches(t, diet.maybe);
     if (m) return { unknown: `“${t.slice(...m).toLowerCase()}” can come from animals` };
@@ -249,6 +252,9 @@ const ENGLISH = set(`sugar corn oil flour starch syrup acid flavor flavors flavo
   preservative preservatives sweetener sweeteners emulsifier emulsifiers stabilizer antioxidant carbonated filtered
   cocoa honey peanuts peanut almonds almond cashews walnuts pecans hazelnuts nuts peas pea chickpeas lentils carrots
   carrot spinach mushrooms cabbage cucumbers strawberries blueberries raisins dates oranges lemon lime ginger
+  peach peaches pear pears plum plums cherry cherries grape grapes fig figs cranberry cranberries strawberry blueberry
+  raspberry raspberries blackberry blackberries pectin basil oregano dill thyme rosemary parsley cilantro mustard herbs
+  peppers chili chilies jalapeno jalapenos cucumber squash pumpkin beets kale maple sea black white red green brown sweet
   cinnamon chicken beef pork turkey fish cheese cream dried roasted vegetable vegetables fruit leaves tea coffee`);
 const FOREIGN = set(`de del la las el los y con sin sal agua azúcar azucar aceite harina trigo leche huevo huevos maíz
   du des le les et avec sans sel eau sucre huile farine blé lait oeuf oeufs œuf œufs poudre
@@ -266,6 +272,42 @@ export function looksEnglish(text) {
   return english > foreign || words.every((w) => NEUTRAL.has(w));
 }
 
+// ---------- Text read from a photo ----------
+/** Turns the raw text of a label photo into an ingredient list. */
+export function cleanLabel(raw) {
+  let text = raw.replace(/[-‐­]\s*\n\s*(?=\p{Ll})/gu, '').replace(/\s+/g, ' ').trim();
+  const allergens = /contain|allergen/i;
+  const start = text.match(/ingredients?\b\s*[:;.]?\s*/i);
+  if (start && !allergens.test(text.slice(0, start.index))) text = text.slice(start.index + start[0].length);
+  const end = text.match(/\b(?:nutrition facts|distributed by|manufactured (?:by|for)|best (?:by|before)|net w(?:t|eight))\b/i);
+  if (end?.index > 0 && !allergens.test(text.slice(end.index))) text = text.slice(0, end.index);
+  return text.trim();
+}
+
+// Real words one letter away from a food word, so not a sign of misreading.
+const LOOKALIKES = set('batter bitter better butler muscle bases basis basic beans creamy cheesy buttery nutty salty wheats lambs hams');
+const oneApart = (a, b) => {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
+};
+const FIXES = [[/[1|!]/g, 'l'], [/[1|!]/g, 'i'], [/rn/g, 'm'], [/vv/g, 'w'], [/ii/g, 'u'], [/cl/g, 'd']];
+
+/** A word in photo text that is probably a misread `words` entry, as [seen, meant]. */
+export function misread(text, words) {
+  const targets = words.filter((w) => /^\p{L}{4,}$/u.test(w));
+  for (const seen of text.toLowerCase().match(/[\p{L}\d|!]{4,}/gu) ?? []) {
+    if (/^[\d|!]+$/.test(seen) || targets.includes(seen.replace(/e?s$/, '')) || ENGLISH.has(seen) || LOOKALIKES.has(seen)) continue;
+    const plain = seen.replace(/0/g, 'o').replace(/5/g, 's').replace(/8/g, 'b').replace(/6/g, 'g');
+    const readings = [plain, ...FIXES.map(([from, to]) => plain.replace(from, to))];
+    const meant = targets.find((w) => readings.some((r) => r === w || r === `${w}s`))
+      ?? targets.find((w) => w.length >= 5 && seen.length >= 5 && oneApart(plain, w));
+    if (meant && meant !== seen) return [seen, meant];
+  }
+  return null;
+}
+
 const number = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 function nutrient(product, id) {
@@ -276,6 +318,7 @@ function nutrient(product, id) {
 }
 
 /**
+ * product.scanned: { clear: boolean } when the ingredients came from a photo or were typed in.
  * settings: { foods: string[], diets: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
  * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
  *             ingredients: { text, hit, why }[][], notes: string[], headline: string[] }
@@ -295,7 +338,7 @@ export function evaluate(product, settings) {
   const allergens = product.allergens_tags ?? [];
   const traces = product.traces_tags ?? [];
   const ingredientTags = product.ingredients_tags ?? [];
-  const missing = texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file';
+  const missing = unreadable(product, texts);
 
   // Oats are often tagged as gluten just for being oats, and often have traces of it unless labeled gluten-free.
   const oats = FOODS.find((f) => f.id === 'oats');
@@ -354,6 +397,16 @@ export function evaluate(product, settings) {
     if (result.listed) listed.push({ reason, inTexts });
   }
 
+  // A misread letter must not hide an ingredient, so near misses and poor photos are never green.
+  if (product.scanned) {
+    const wanted = [...checks, ...diets.flatMap((d) => d.no.map((n) => ({ label: d.label, words: n.words })))];
+    for (const { label, words } of wanted) {
+      const [seen, meant] = texts.map((t) => misread(t, words)).find(Boolean) ?? [];
+      if (seen) unknown.push(`${label}: “${seen}” may be “${meant}”`);
+    }
+    if (!product.scanned.clear) unknown.push('Photo: hard to read. Take it again or check the package.');
+  }
+
   const kind = (product.categories_tags ?? []).includes('en:beverages') ? 'drink' : 'food';
   for (const level of LEVELS) {
     const mode = settings[level.id];
@@ -380,7 +433,7 @@ export function evaluate(product, settings) {
     found.traces.length && `May contain ${names(found.traces)}`,
     found.limits.length && `${names(found.limits)} over your limit`,
   ].filter(Boolean);
-  return { verdict, avoid, unknown, ingredients, notes, headline };
+  return { verdict, avoid, unknown, ingredients, notes, headline, readable };
 }
 
 export function validCheckDigit(code) {

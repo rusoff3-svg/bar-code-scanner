@@ -1,4 +1,4 @@
-import { DIETS, FOODS, LEVELS, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=10';
+import { DIETS, FOODS, LEVELS, cleanLabel, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=11';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -37,7 +37,7 @@ function chosenLabels() {
 }
 
 function show(screen, colour = '', tab = screen) {
-  for (const id of ['setup', 'scan', 'result', 'history']) $(id).hidden = id !== screen;
+  for (const id of ['setup', 'scan', 'label', 'result', 'history']) $(id).hidden = id !== screen;
   for (const id of ['setup', 'scan', 'history']) {
     if (id === tab) $(`tab-${id}`).setAttribute('aria-current', 'page');
     else $(`tab-${id}`).removeAttribute('aria-current');
@@ -212,23 +212,32 @@ async function check(codes, { tab = 'scan', saved } = {}) {
   $('status').textContent = 'Checking…';
   const problem = (title, reason) => showResult({ verdict: 'unknown', title, brand: `Barcode ${codes[0]}`, reasons: [reason], tab });
   let product;
+  // Ingredients read from a photo earlier, for when the database has none.
+  const own = loadHistory().find((i) => i.code === codes[0] && i.product?.scanned)?.product;
   try {
-    product = await lookup(codes);
+    product = codes[0].startsWith(LABEL) ? own : await lookup(codes);
     if (mine !== session) return;
-    remember(codes[0], product);
+    if (own && !(product && evaluate(product, settings).readable)) product = own;
+    else remember(codes[0], product);
   } catch {
     if (mine !== session) return;
-    if (!saved) {
+    if (!saved && !own) {
       problem('Couldn’t check this item', 'Couldn’t reach the food database. Check your connection and try again.');
+      offerPhoto({ code: codes[0] });
       return;
     }
-    product = saved;
+    product = own ?? saved;
   }
   if (!product) {
     problem('Product not found', 'This product isn’t in the database.');
+    offerPhoto({ code: codes[0] });
     return;
   }
-  const { verdict, unknown, ingredients, notes, headline } = evaluate(product, settings);
+  judge(product, codes[0], tab);
+}
+
+function judge(product, code, tab) {
+  const { readable, verdict, unknown, ingredients, notes, headline } = evaluate(product, settings);
   showResult({
     verdict,
     title: titleOf(product),
@@ -236,13 +245,123 @@ async function check(codes, { tab = 'scan', saved } = {}) {
     headline,
     reasons: verdict === 'unknown' ? grouped(unknown) : notes,
     photo: product.image_front_url,
-    code: product.code ?? codes[0],
+    code: product.code ?? code,
     ingredients,
     nutriments: product.nutriments,
     grade: product.nutriscore_grade,
     tab,
   });
+  if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
+  if (!readable || (product.scanned && verdict === 'unknown')) offerPhoto({ code, product });
 }
+
+// ---------- Ingredient list from a photo ----------
+// Read on the phone with Tesseract; the photo is never uploaded.
+const LABEL = 'label-'; // history code for things without a barcode
+const TESSERACT = new URL('vendor/tesseract/', document.baseURI).href;
+const CLEAR = 60; // below this confidence the text missed ingredients in tests on real labels
+let target = {}; // what the photo is for: { code, product }, or {} without a barcode
+let readText = null; // { text, clear } as first read, to tell whether the person corrected it
+let photoUrl = '';
+
+function offerPhoto(item) {
+  target = item;
+  $('read-label').hidden = false;
+  fitIngredients();
+}
+
+function openLabel(item) {
+  stopCamera();
+  target = item;
+  readText = null;
+  $('label-text').value = '';
+  $('label-name').value = '';
+  $('label-name').hidden = Boolean(item.product?.product_name);
+  $('label-photo').hidden = true;
+  $('label-status').textContent = 'Fill the photo with the ingredient list, in good light. Or type it below.';
+  $('label-check').disabled = false;
+  show('label', '', 'scan');
+  $('label-file').value = '';
+  $('label-file').click();
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = el('script', { src });
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); reject(new Error(`load ${src}`)); };
+    document.head.append(script);
+  });
+}
+
+async function readPhoto(file) {
+  stopCamera();
+  const mine = session;
+  const status = (text) => { if (mine === session) $('label-status').textContent = text; };
+  let worker;
+  $('label-check').disabled = true;
+  try {
+    status('Getting ready…');
+    URL.revokeObjectURL(photoUrl);
+    photoUrl = URL.createObjectURL(file);
+    const img = $('label-photo');
+    img.src = photoUrl;
+    img.hidden = false;
+    await img.decode();
+    const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = el('canvas', { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
+    worker = await window.Tesseract.createWorker('eng', 1, {
+      workerPath: `${TESSERACT}worker.min.js`,
+      corePath: `${TESSERACT}tesseract-core-simd-lstm.wasm.js`,
+      langPath: TESSERACT.slice(0, -1),
+      workerBlobURL: false,
+      logger: (m) => { if (m.status === 'recognizing text') status(`Reading… ${Math.round(m.progress * 100)}%`); },
+    });
+    if (mine !== session) return;
+    const { data } = await worker.recognize(canvas, { rotateAuto: true });
+    if (mine !== session) return;
+    readText = { text: cleanLabel(data.text), clear: data.confidence >= CLEAR };
+    $('label-text').value = readText.text;
+    status(!readText.text ? 'No words found. Try again, closer and in better light.'
+      : readText.clear ? 'Compare this with the package and fix any mistakes.'
+        : 'Hard to read. Take it again, closer and in better light, or fix the words below.');
+  } catch (err) {
+    console.error(err);
+    status('Couldn’t read the photo. Try again, or type the ingredients below.');
+  } finally {
+    worker?.terminate();
+    if (mine === session) $('label-check').disabled = false;
+  }
+}
+
+$('label-file').addEventListener('change', ({ target: input }) => { if (input.files[0]) readPhoto(input.files[0]); });
+$('label-again').addEventListener('click', () => { $('label-file').value = ''; $('label-file').click(); });
+$('no-barcode').addEventListener('click', () => openLabel({}));
+$('read-label').addEventListener('click', () => openLabel(target));
+$('label-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('label-text').value.trim();
+  if (!text) {
+    $('label-status').textContent = 'Take a photo or type the ingredients first.';
+    return;
+  }
+  const code = target.code ?? `${LABEL}${Date.now()}`;
+  const product = {
+    ...target.product,
+    code,
+    product_name: target.product?.product_name || $('label-name').value.trim() || 'Scanned ingredients',
+    ingredients_text: '',
+    ingredients_text_en: text,
+    ingredients_tags: [],
+    ingredients_analysis_tags: [],
+    // Correcting or typing the words means the person has read them.
+    scanned: { clear: !readText || readText.clear || text !== readText.text },
+  };
+  remember(code, product);
+  judge(product, code, 'scan');
+});
 
 // "Gluten: no list", "Dairy: no list" -> "Gluten, Dairy: no list"
 function grouped(reasons) {
@@ -380,6 +499,7 @@ function showResult({ verdict, title, brand, headline = [], reasons, photo, code
   $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
+  $('read-label').hidden = true;
   showNutrition(nutriments, grade);
   showPhoto(photo, code, title);
   showIngredients(ingredients);
