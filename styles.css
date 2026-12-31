@@ -112,6 +112,11 @@ button:active { opacity: .55; }
 mark { background: var(--red); color: #fff; font-weight: 600; padding: .1em .5em; border-radius: 7px; }
 #ingredient-list .more { grid-column: 1 / -1; border: 0; padding: 0; }
 .more button { width: 100%; min-height: 32px; padding: 0; color: var(--tint); font-weight: 600; text-align: left; }
+.split { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#score { display: flex; align-items: center; gap: 1px; font-size: .8em; font-weight: 600; color: var(--dim); white-space: nowrap; }
+#score span { margin-right: 6px; }
+#score i { width: 1.45em; line-height: 1.6; border-radius: 7px; font-style: normal; text-align: center; }
+#score .on { width: 1.8em; background: var(--ink); color: var(--on-ink); font-size: 1.15em; line-height: 1.45; font-weight: 700; }
 #nutrients { display: flex; gap: 8px; margin: 3px 0 0; }
 #nutrients div { flex: 1; }
 #nutrients dt { font-size: .76em; }

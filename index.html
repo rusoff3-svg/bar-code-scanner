@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <main id="setup" hidden>
@@ -78,7 +78,7 @@
       <ul id="ingredient-list"></ul>
     </section>
     <section id="nutrition" class="card">
-      <h3>Per 100 g</h3>
+      <div class="split"><h3>Per 100 g</h3><p id="score" role="img"></p></div>
       <dl id="nutrients"></dl>
     </section>
     <p id="footnote"></p>
@@ -91,6 +91,6 @@
   </nav>
 
   <script src="vendor/barcode-detector.js"></script>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

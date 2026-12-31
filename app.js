@@ -1,9 +1,9 @@
-import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=6';
+import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=7';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
 const FIELDS = ['code', 'image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en',
-  'ingredients_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'categories_tags', 'nutriments'].join(',');
+  'ingredients_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'categories_tags', 'nutriments', 'nutriscore_grade'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 const HISTORY_KEY = 'scan-history';
 const HISTORY_MAX = 100;
@@ -228,6 +228,7 @@ async function check(codes, { tab = 'scan', saved } = {}) {
     code: product.code ?? codes[0],
     ingredients,
     nutriments: product.nutriments,
+    grade: product.nutriscore_grade,
     tab,
   });
 }
@@ -252,7 +253,17 @@ const SCREENS = {
 
 const NUTRIENTS = [['Calories', 'energy-kcal_100g'], ['Sugar', 'sugars_100g'], ['Salt', 'salt_100g'], ['Fat', 'fat_100g']];
 
-function showNutrition(nutriments = {}) {
+// Nutri-Score, A (best) to E (worst). Neutral colours: it says nothing about the person's own list.
+function showScore(grade) {
+  const letters = ['a', 'b', 'c', 'd', 'e'];
+  const known = letters.includes(grade);
+  $('score').setAttribute('aria-label', known ? `Food score ${grade.toUpperCase()}, on a scale from A, best, to E, worst` : 'No food score');
+  $('score').replaceChildren(el('span', { textContent: known ? 'Food score' : 'No food score' }),
+    ...(known ? letters.map((l) => el('i', { textContent: l.toUpperCase(), className: l === grade ? 'on' : '' })) : []));
+  return known;
+}
+
+function showNutrition(nutriments = {}, grade = '') {
   const amount = (key) => {
     const v = nutriments[key];
     return v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -264,7 +275,8 @@ function showNutrition(nutriments = {}) {
   };
   $('nutrients').replaceChildren(...NUTRIENTS.map(([label, key]) => el('div', {},
     el('dt', { textContent: label }), el('dd', { textContent: text(key) }))));
-  $('nutrition').hidden = NUTRIENTS.every(([, key]) => amount(key) === null);
+  const scored = showScore(grade);
+  $('nutrition').hidden = !scored && NUTRIENTS.every(([, key]) => amount(key) === null);
 }
 
 const isBad = (pieces) => pieces.some((p) => p.hit);
@@ -345,7 +357,7 @@ function showPhoto(url, code, title) {
   setTimeout(() => { if (img.hidden) archive(); }, 3000);
 }
 
-function showResult({ verdict, title, brand, headline = [], reasons, photo, code, ingredients = [], nutriments, tab }) {
+function showResult({ verdict, title, brand, headline = [], reasons, photo, code, ingredients = [], nutriments, grade, tab }) {
   const [icon, spoken, note] = SCREENS[verdict];
   $('icon').firstElementChild.setAttribute('d', icon);
   $('verdict').textContent = spoken;
@@ -357,7 +369,7 @@ function showResult({ verdict, title, brand, headline = [], reasons, photo, code
   $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
-  showNutrition(nutriments);
+  showNutrition(nutriments, grade);
   showPhoto(photo, code, title);
   showIngredients(ingredients);
   show('result', verdict, tab);
