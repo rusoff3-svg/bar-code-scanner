@@ -93,6 +93,75 @@ FOODS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 /** The built-in food a typed word stands for, if any. */
 export const foodFor = (word) => FOODS.find((f) => [f.label.toLowerCase(), ...(f.aliases ?? [])].includes(word.toLowerCase()));
 
+// ---------- Diets ----------
+// `no`    - rules it out: { words, tags, except }
+// `maybe` - words for ingredients that can be animal-based or not
+// `labels`- package labels on file that confirm it
+// `certified` diets are never confirmed by ingredients alone, only by a label.
+const food = (id) => FOODS.find((f) => f.id === id);
+const MEAT = food('meat');
+const meat = {
+  words: [...MEAT.words, 'brisket', 'pastrami', 'bologna', 'mortadella', 'bratwurst', 'rabbit', 'animal fat', 'pepsin'],
+  tags: MEAT.tags,
+  except: [...MEAT.except, 'fish gelatine?'],
+};
+const seafood = {
+  words: [...food('fish').words, ...food('shellfish').words, 'surimi', 'caviar', 'roe', 'bonito', 'eel', 'calamari', 'isinglass', 'fish gelatin', 'fish gelatine'],
+  tags: [...food('fish').tags, ...food('shellfish').tags],
+  except: food('shellfish').except,
+};
+const insects = { words: ['carmine', 'cochineal', 'e120'], tags: [], except: [] };
+const pork = {
+  words: ['pork', 'ham', 'bacon', 'lard', 'prosciutto', 'pancetta'], tags: ['en:pork'], except: food('pork').except,
+};
+const RENNET = ['rennet', 'enzyme', 'l-cysteine', 'worcestershire sauce'];
+const SYMBOL = 'no label on file. Look for the symbol on the package.';
+export const DIETS = [
+  { id: 'kosher', label: 'Kosher', certified: true, labels: /^en:(?!no-|non-|not-).*kosher/,
+    no: [pork, food('shellfish'), { words: ['rabbit', 'catfish', 'eel'], tags: [], except: [] }] },
+  { id: 'halal', label: 'Halal', certified: true, labels: /^en:(?!no-|non-|not-).*halal/,
+    no: [pork, {
+      words: ['alcohol', 'wine', 'beer', 'rum', 'brandy', 'whiskey', 'whisky', 'bourbon', 'vodka', 'liqueur', 'cognac', 'sherry', 'marsala', 'sake', 'mirin'],
+      tags: ['en:alcohol', 'en:wine', 'en:beer'],
+      except: ['(?:red |white |rice )?wine vinegars?', '(?:sherry|beer) vinegar', '(?:sugar|cetyl|cetearyl|stearyl) alcohols?', 'alcohol[- ]free', 'non[- ]alcoholic',
+        '(?:root|ginger|birch) beer'],
+    }] },
+  { id: 'vegan', label: 'Vegan', labels: /^en:(certified-)?vegan$/, analysis: 'vegan',
+    no: [meat, seafood, insects, food('dairy'), food('eggs'),
+      { words: ['honey', 'beeswax', 'royal jelly', 'shellac', "confectioner's glaze", 'lanolin'], tags: [], except: [] }],
+    maybe: [...RENNET, 'vitamin d3', 'cholecalciferol', 'monoglyceride', 'diglyceride', 'glycerin', 'glycerine', 'stearic acid'] },
+  { id: 'vegetarian', label: 'Vegetarian', labels: /^en:((certified-)?vegan|vegetarian)$/, analysis: 'vegetarian',
+    no: [meat, seafood, insects], maybe: RENNET },
+  { id: 'pescatarian', label: 'Pescatarian', labels: /^en:((certified-)?vegan|vegetarian|pescatarian)$/, no: [meat],
+    maybe: RENNET.slice(0, 3) },
+];
+export const dietFor = (word) => DIETS.find((d) => d.label.toLowerCase() === word.toLowerCase());
+
+/** One diet against one product: { no: ranges per text, tagged } or { unknown } or {} when it fits. */
+function checkDiet(diet, { texts, tags, allergens, product, readable }) {
+  const labelled = (product.labels_tags ?? []).some((t) => diet.labels.test(t));
+  const analysis = product.ingredients_analysis_tags ?? [];
+  const ranges = texts.map((t) => diet.no.flatMap((n) => findMatches(t, n.words, n.except)));
+  const listed = ranges.some((r) => r.length);
+  const tagged = diet.no.some((n) => n.tags.some((t) => tags.includes(t) || allergens.includes(t)))
+    || (diet.analysis && analysis.includes(`en:non-${diet.analysis}`));
+  if (labelled) {
+    if (!listed) return {};
+    const i = ranges.findIndex((r) => r.length);
+    return { unknown: `labeled ${diet.label.toLowerCase()}, but lists “${texts[i].slice(...ranges[i][0]).toLowerCase()}”` };
+  }
+  if (listed || tagged) return { ranges, listed };
+  if (diet.certified) return { unknown: SYMBOL };
+  if (diet.analysis && analysis.includes(`en:${diet.analysis}`)) return {};
+  if (!readable) return { unknown: texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file' };
+  for (const t of texts) {
+    const [m] = findMatches(t, diet.maybe);
+    if (m) return { unknown: `“${t.slice(...m).toLowerCase()}” can come from animals` };
+  }
+  if (diet.analysis && analysis.includes(`en:maybe-${diet.analysis}`)) return { unknown: 'an ingredient can come from animals' };
+  return {};
+}
+
 // Limits per 100 g (or 100 ml for drinks), from the UK front-of-pack label bands.
 export const LEVELS = [
   { id: 'salt', label: 'Salt', strict: { food: 0.3, drink: 0.3 }, high: { food: 1.5, drink: 0.75 } },
@@ -189,7 +258,7 @@ function nutrient(product, id) {
 }
 
 /**
- * settings: { foods: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
+ * settings: { foods: string[], diets: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
  * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
  *             ingredients: { text, hit, why }[][], notes: string[], headline: string[] }
  * `headline` names what triggered a red, such as "Gluten found".
@@ -197,7 +266,7 @@ function nutrient(product, id) {
  */
 export function evaluate(product, settings) {
   const avoid = [];
-  const found = { yes: [], traces: [], limits: [] };
+  const found = { yes: [], traces: [], limits: [], diets: [] };
   const unknown = [];
   const advice = [];
   const texts = [product.ingredients_text_en, product.ingredients_text].map((t) => clean(t ?? '')).filter(Boolean);
@@ -253,6 +322,20 @@ export function evaluate(product, settings) {
     else if (!readable) unknown.push(`${label}: ${missing}`);
   }
 
+  const diets = DIETS.filter((d) => settings.diets?.includes(d.id));
+  for (const diet of diets) {
+    const result = checkDiet(diet, { texts, tags: ingredientTags, allergens, product, readable });
+    if (result.unknown) unknown.push(`${diet.label}: ${result.unknown}`);
+    if (!result.ranges) continue;
+    const label = `Not ${diet.label.toLowerCase()}`;
+    const reason = `${label}: based on the food database`;
+    const inTexts = new Set();
+    result.ranges.forEach((r, i) => r.forEach((range) => { hits[i].push([...range, label]); inTexts.add(i); }));
+    avoid.push(reason);
+    found.diets.push(diet.label.toLowerCase());
+    if (result.listed) listed.push({ reason, inTexts });
+  }
+
   const kind = (product.categories_tags ?? []).includes('en:beverages') ? 'drink' : 'food';
   for (const level of LEVELS) {
     const mode = settings[level.id];
@@ -265,16 +348,17 @@ export function evaluate(product, settings) {
     }
   }
 
-  const chosen = checks.length || LEVELS.some((l) => settings[l.id]);
+  const chosen = checks.length || diets.length || LEVELS.some((l) => settings[l.id]);
   const verdict = avoid.length ? 'nogo' : unknown.length || !chosen ? 'unknown' : 'go';
   // Show the text that explains the answer: one with matches, else one in English, else whatever exists.
   const shown = [hits.findIndex((h) => h.length), texts.findIndex(looksEnglish), 0].find((i) => i >= 0);
   const ingredients = texts.length ? splitIngredients(texts[shown], hits[shown]) : [];
   const highlighted = new Set(listed.filter((l) => !l.inTexts || l.inTexts.has(shown)).map((l) => l.reason));
   const notes = [...avoid.filter((r) => !highlighted.has(r)), ...advice];
-  const names = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
+  const names = (list, and = 'and') => (list.length > 1 ? `${list.slice(0, -1).join(', ')} ${and} ${list.at(-1)}` : list[0]);
   const headline = [
     found.yes.length && `${names(found.yes)} found`,
+    found.diets.length && `Not ${names(found.diets, 'or')}`,
     found.traces.length && `May contain ${names(found.traces)}`,
     found.limits.length && `${names(found.limits)} over your limit`,
   ].filter(Boolean);

@@ -1,9 +1,10 @@
-import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=7';
+import { DIETS, FOODS, LEVELS, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=8';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
 const FIELDS = ['code', 'image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en',
-  'ingredients_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'categories_tags', 'nutriments', 'nutriscore_grade'].join(',');
+  'ingredients_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'categories_tags', 'nutriments', 'nutriscore_grade',
+  'ingredients_analysis_tags'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 const HISTORY_KEY = 'scan-history';
 const HISTORY_MAX = 100;
@@ -22,7 +23,7 @@ function write(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode or full: keep for this visit */ }
 }
 
-const settings = { foods: [], custom: [], salt: '', sugar: '', ...read(SETTINGS_KEY, {}) };
+const settings = { foods: [], diets: [], custom: [], salt: '', sugar: '', ...read(SETTINGS_KEY, {}) };
 let stream = null;
 let session = 0; // bumped whenever scanning stops, so stale camera/lookup work is ignored
 
@@ -30,6 +31,7 @@ function chosenLabels() {
   return [
     ...FOODS.filter((f) => settings.foods.includes(f.id)).map((f) => f.label),
     ...LEVELS.filter((l) => settings[l.id]).map((l) => l.label),
+    ...DIETS.filter((d) => settings.diets.includes(d.id)).map((d) => `not ${d.label.toLowerCase()}`),
     ...settings.custom,
   ];
 }
@@ -45,8 +47,9 @@ function show(screen, colour = '', tab = screen) {
 }
 
 // ---------- My foods (home) ----------
-for (const f of FOODS) {
-  $('foods').append(el('label', {}, el('input', { type: 'checkbox', name: 'food', value: f.id }), el('span', { textContent: f.label })));
+for (const [name, list] of [['foods', FOODS], ['diets', DIETS]]) {
+  $(name).append(...list.map(({ id, label }) => el('label', {},
+    el('input', { type: 'checkbox', name, value: id }), el('span', { textContent: label }))));
 }
 const MODES = [['', 'Off'], ['high', 'Avoid high'], ['strict', 'Low only']];
 for (const l of LEVELS) {
@@ -58,8 +61,10 @@ const limits = (mode) => LEVELS.map((l) => `${l[mode].food} g ${l.label.toLowerC
 $('limits-note').textContent = `Per 100\u00a0g. High: over ${limits('high')}. Low: up to ${limits('strict')}. Lower for drinks.`;
 
 function renderHome() {
-  for (const box of document.querySelectorAll('[name=food]')) box.checked = settings.foods.includes(box.value);
+  for (const box of document.querySelectorAll('.grid input')) box.checked = settings[box.name].includes(box.value);
   for (const l of LEVELS) document.querySelector(`[name=level-${l.id}][value="${settings[l.id]}"]`).checked = true;
+  $('limits-now').textContent = LEVELS.filter((l) => settings[l.id])
+    .map((l) => `${l.label}: ${settings[l.id] === 'high' ? 'avoid high' : 'low only'}`).join(', ') || 'Off';
   $('own').hidden = !settings.custom.length;
   $('own').replaceChildren(...settings.custom.map((word) => {
     const button = el('button', { type: 'button', ariaLabel: `Remove ${word}` }, el('span', { textContent: word }), el('i', { textContent: '✕', ariaHidden: 'true' }));
@@ -81,7 +86,9 @@ function save() {
 function addCustom(words) {
   for (const word of words.map((w) => w.trim()).filter(Boolean)) {
     const food = foodFor(word); // "sulfur" or "gluten" turns on the built-in, which knows more words
-    if (food) settings.foods = [...new Set([...settings.foods, food.id])];
+    const diet = dietFor(word);
+    if (diet) settings.diets = [...new Set([...settings.diets, diet.id])];
+    else if (food) settings.foods = [...new Set([...settings.foods, food.id])];
     else if (!settings.custom.some((w) => w.toLowerCase() === word.toLowerCase())) settings.custom = [word, ...settings.custom];
   }
 }
@@ -100,12 +107,16 @@ function openSetup() {
   show('setup');
 }
 
+$('limits-toggle').addEventListener('click', () => {
+  $('limits').hidden = !$('limits').hidden;
+  $('limits-toggle').setAttribute('aria-expanded', !$('limits').hidden);
+});
 $('add').addEventListener('click', addTyped);
 $('form').addEventListener('submit', (e) => { e.preventDefault(); addTyped(); });
 $('form').addEventListener('change', ({ target }) => {
-  if (target.name === 'food') {
-    settings.foods = settings.foods.filter((id) => id !== target.value);
-    if (target.checked) settings.foods.push(target.value);
+  if (target.name === 'foods' || target.name === 'diets') {
+    settings[target.name] = settings[target.name].filter((id) => id !== target.value);
+    if (target.checked) settings[target.name].push(target.value);
     save();
   } else if (target.name.startsWith('level-')) {
     settings[target.name.slice(6)] = target.value;
@@ -129,7 +140,7 @@ async function openScan() {
   if (!$('setup').hidden) addTyped(); // include anything typed but not yet added
   if (!chosenLabels().length) {
     openSetup();
-    $('setup-error').textContent = 'Choose at least one food to avoid first.';
+    $('setup-error').textContent = 'Choose at least one food or diet first.';
     return;
   }
   stopCamera();

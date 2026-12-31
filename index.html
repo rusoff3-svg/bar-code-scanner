@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
   <main id="setup" hidden>
@@ -19,6 +19,10 @@
     <form id="form">
       <p id="setup-error" class="error" role="alert"></p>
       <div id="foods" class="card grid" role="group" aria-label="Foods to avoid"></div>
+      <section>
+        <h2>Diets</h2>
+        <div id="diets" class="card grid" role="group" aria-label="Diets to follow"></div>
+      </section>
       <section>
         <h2>My own</h2>
         <div class="card">
@@ -30,10 +34,12 @@
           </div>
         </div>
       </section>
-      <section>
-        <h2>Limits</h2>
-        <div id="levels" class="card"></div>
-        <p id="limits-note" class="footer"></p>
+      <section class="card">
+        <button id="limits-toggle" type="button" aria-expanded="false" aria-controls="limits"><span>Salt and sugar</span><span id="limits-now"></span><i aria-hidden="true">›</i></button>
+        <div id="limits" hidden>
+          <div id="levels"></div>
+          <p id="limits-note" class="footer"></p>
+        </div>
       </section>
       <p class="footer">Data from Open Food Facts can be wrong. For a serious allergy or celiac disease, always read the package.</p>
     </form>
@@ -91,6 +97,6 @@
   </nav>
 
   <script src="vendor/barcode-detector.js"></script>
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

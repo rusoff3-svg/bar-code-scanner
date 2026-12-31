@@ -116,3 +116,37 @@ test('oats are their own choice, separate from gluten', () => {
   assert.equal(verdict(en('flour blend', { allergens_tags: ['en:gluten'] }), 'gluten'), 'nogo');
   assert.equal(foodFor('oatmeal').id, 'oats');
 });
+test('diets', () => {
+  const diet = (id, text, extra) => evaluate(en(text, extra), { diets: [id] });
+  const v = (...a) => diet(...a).verdict;
+  // certified diets: only a label is green
+  assert.equal(v('kosher', 'corn, salt'), 'unknown');
+  assert.equal(v('kosher', 'corn, salt', { labels_tags: ['en:kosher'] }), 'go');
+  assert.equal(v('kosher', 'corn, kosher salt'), 'unknown');
+  assert.equal(v('kosher', 'pork, salt'), 'nogo');
+  assert.equal(v('kosher', 'shrimp'), 'nogo');
+  assert.equal(v('kosher', 'beef, gelatin'), 'unknown');
+  assert.equal(v('kosher', 'ham, salt', { labels_tags: ['en:orthodox-union-kosher'] }), 'unknown');
+  assert.equal(v('halal', 'chicken, white wine'), 'nogo');
+  assert.equal(v('halal', 'white wine vinegar, sugar alcohol'), 'unknown');
+  assert.equal(v('halal', 'chicken', { labels_tags: ['en:halal'] }), 'go');
+  assert.equal(v('halal', 'chicken', { labels_tags: ['en:not-halal'] }), 'unknown');
+  // ingredient diets
+  assert.equal(v('vegan', 'corn, sunflower oil, salt'), 'go');
+  assert.equal(v('vegan', 'corn, honey'), 'nogo');
+  assert.equal(v('vegan', 'corn oil, vitamin D3'), 'unknown');
+  assert.equal(v('vegan', 'corn', { allergens_tags: ['en:milk'] }), 'nogo');
+  assert.equal(v('vegan', 'corn', { traces_tags: ['en:milk'] }), 'go');
+  assert.equal(v('vegan', 'corn', { ingredients_analysis_tags: ['en:non-vegan'] }), 'nogo');
+  assert.equal(v('vegan', 'corn', { ingredients_analysis_tags: ['en:maybe-vegan'] }), 'unknown');
+  assert.equal(v('vegetarian', 'milk, eggs, wheat flour'), 'go');
+  assert.equal(v('vegetarian', 'cheese (milk, enzymes)'), 'unknown');
+  assert.equal(v('vegetarian', 'tuna, salt'), 'nogo');
+  assert.equal(v('pescatarian', 'tuna, salt, fish gelatin'), 'go');
+  assert.equal(v('pescatarian', 'chicken, salt'), 'nogo');
+  for (const id of ['kosher', 'halal', 'vegan', 'vegetarian', 'pescatarian']) assert.equal(evaluate({}, { diets: [id] }).verdict, 'unknown');
+  const both = evaluate(en('milk, pork'), { foods: ['dairy'], diets: ['vegan', 'halal'] });
+  assert.deepEqual(both.headline, ['Dairy found', 'Not halal or vegan']);
+  assert.deepEqual(both.ingredients.map((i) => i[0].why), [['Dairy', 'Not vegan'], ['Not halal', 'Not vegan']]);
+  assert.deepEqual(diet('vegan', 'corn', { allergens_tags: ['en:milk'] }).notes, ['Not vegan: based on the food database']);
+});
