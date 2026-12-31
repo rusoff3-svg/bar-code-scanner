@@ -1,6 +1,6 @@
 {
-  "name": "Go / No Go Food Scanner",
-  "short_name": "Go No Go",
+  "name": "Food Scanner",
+  "short_name": "Food Scanner",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#14213d",

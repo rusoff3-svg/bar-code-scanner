@@ -188,14 +188,17 @@ async function check(codes) {
     return;
   }
   const { verdict, unknown, ingredients, notes } = evaluate(product, settings);
-  const name = [product.brands?.split(',')[0], product.product_name].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
+  const title = product.product_name?.trim() ?? '';
+  const brand = product.brands?.split(',')[0].trim() ?? '';
+  const repeated = title.toLowerCase().includes(brand.toLowerCase());
+  const name = [repeated ? '' : brand, title].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
   showResult(verdict, name, verdict === 'unknown' ? unknown : notes, product.image_front_url, ingredients);
 }
 
 const SCREENS = {
-  go: ['✓', 'GO', 'Based on public data. Recipes change, so check the package if you have an allergy.'],
-  nogo: ['✕', 'NO GO', ''],
-  unknown: ['?', 'CHECK LABEL', 'Not enough information for a go or no go. Read the package.'],
+  go: ['✓', 'None of your avoided foods found', 'Based on public data. Recipes change, so check the package if you have an allergy.'],
+  nogo: ['✕', 'Avoid', ''],
+  unknown: ['?', 'Check the label', 'Not enough information. Read the package.'],
 };
 
 function showResult(verdict, name, reasons, photo = '', ingredients = []) {
