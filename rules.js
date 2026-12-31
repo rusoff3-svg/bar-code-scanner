@@ -255,6 +255,7 @@ const ENGLISH = set(`sugar corn oil flour starch syrup acid flavor flavors flavo
   peach peaches pear pears plum plums cherry cherries grape grapes fig figs cranberry cranberries strawberry blueberry
   raspberry raspberries blackberry blackberries pectin basil oregano dill thyme rosemary parsley cilantro mustard herbs
   peppers chili chilies jalapeno jalapenos cucumber squash pumpkin beets kale maple sea black white red green brown sweet
+  the if than more keep away children help use each per day glycerin sorbitol cellulose hydrated wax
   cinnamon chicken beef pork turkey fish cheese cream dried roasted vegetable vegetables fruit leaves tea coffee`);
 const FOREIGN = set(`de del la las el los y con sin sal agua azúcar azucar aceite harina trigo leche huevo huevos maíz
   du des le les et avec sans sel eau sucre huile farine blé lait oeuf oeufs œuf œufs poudre
@@ -273,9 +274,23 @@ export function looksEnglish(text) {
 }
 
 // ---------- Text read from a photo ----------
+export const DRUG_LABEL = /\binactive ingredients?\b\s*[:;.]?\s*/i;
+
 /** Turns the raw text of a label photo into an ingredient list. */
 export function cleanLabel(raw) {
   let text = raw.replace(/[-‐­]\s*\n\s*(?=\p{Ll})/gu, '').replace(/\s+/g, ' ').trim();
+  // Toothpaste, vitamins, medicine: keep the two ingredient lists, drop directions and warnings.
+  const inactive = text.match(DRUG_LABEL);
+  if (inactive) {
+    const before = text.slice(0, inactive.index);
+    const active = before.match(/active ingredients?[^a-z]*(.*?)(?=\b(?:purposes?|uses?|warnings?|directions)\b|$)/i)?.[1] ?? '';
+    const after = text.slice(inactive.index + inactive[0].length);
+    const end = after.search(/\b(?:questions|directions|warnings|other information|distributed by|dist\. by|manufactured|made in)\b/i);
+    const list = end > 0 ? after.slice(0, end) : after;
+    const dropped = before + (end > 0 ? after.slice(end) : '');
+    const contains = dropped.match(/\bcontains\b[^.]*/gi) ?? []; // never drop an allergen statement
+    return [active, list, ...contains].map((t) => t.replace(/[\s.,;]+$/, '').trim()).filter(Boolean).join('. ');
+  }
   const allergens = /contain|allergen/i;
   const start = text.match(/ingredients?\b\s*[:;.]?\s*/i);
   if (start && !allergens.test(text.slice(0, start.index))) text = text.slice(start.index + start[0].length);

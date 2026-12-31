@@ -1,4 +1,4 @@
-import { DIETS, FOODS, LEVELS, cleanLabel, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=11';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=12';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -251,7 +251,8 @@ function judge(product, code, tab) {
     grade: product.nutriscore_grade,
     tab,
   });
-  if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
+  if (product.scanned?.other) $('footnote').textContent = 'This isn’t a food label. Kiki’s is made for food, so check the package.';
+  else if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
   if (!readable || (product.scanned && verdict === 'unknown')) offerPhoto({ code, product });
 }
 
@@ -266,6 +267,7 @@ let photoUrl = '';
 
 function offerPhoto(item) {
   target = item;
+  $('read-label').textContent = item.product?.scanned ? 'Fix or retake' : 'Scan the ingredient list';
   $('read-label').hidden = false;
   fitIngredients();
 }
@@ -274,15 +276,17 @@ function openLabel(item) {
   stopCamera();
   target = item;
   readText = null;
-  $('label-text').value = '';
+  const before = item.product?.scanned ? item.product : null; // reopened to fix the words
+  $('label-text').value = before?.ingredients_text_en ?? '';
   $('label-name').value = '';
   $('label-name').hidden = Boolean(item.product?.product_name);
   $('label-photo').hidden = true;
-  $('label-status').textContent = 'Fill the photo with the ingredient list, in good light. Or type it below.';
+  if (before) readText = { text: before.ingredients_text_en, clear: before.scanned.clear, other: before.scanned.other };
+  $('label-status').textContent = before ? 'Fix the words below, or take a new photo.' : 'Fill the photo with the ingredient list, in good light. Or type it below.';
   $('label-check').disabled = false;
   show('label', '', 'scan');
   $('label-file').value = '';
-  $('label-file').click();
+  if (!before) $('label-file').click();
 }
 
 function loadScript(src) {
@@ -322,7 +326,7 @@ async function readPhoto(file) {
     if (mine !== session) return;
     const { data } = await worker.recognize(canvas, { rotateAuto: true });
     if (mine !== session) return;
-    readText = { text: cleanLabel(data.text), clear: data.confidence >= CLEAR };
+    readText = { text: cleanLabel(data.text), clear: data.confidence >= CLEAR, other: DRUG_LABEL.test(data.text) };
     $('label-text').value = readText.text;
     status(!readText.text ? 'No words found. Try again, closer and in better light.'
       : readText.clear ? 'Compare this with the package and fix any mistakes.'
@@ -357,7 +361,7 @@ $('label-form').addEventListener('submit', (e) => {
     ingredients_tags: [],
     ingredients_analysis_tags: [],
     // Correcting or typing the words means the person has read them.
-    scanned: { clear: !readText || readText.clear || text !== readText.text },
+    scanned: { clear: !readText || readText.clear || text !== readText.text, other: Boolean(readText?.other) },
   };
   remember(code, product);
   judge(product, code, 'scan');
@@ -567,6 +571,20 @@ $('tab-setup').addEventListener('click', openSetup);
 $('tab-scan').addEventListener('click', openScan);
 $('tab-history').addEventListener('click', openHistory);
 addEventListener('resize', fitIngredients);
+
+// iPhone Home Screen apps can report a page shorter than the screen, leaving a strip under the tab bar.
+// The bar grows to cover it.
+function fillScreen() {
+  const typing = document.activeElement?.matches('input, textarea');
+  if (!navigator.standalone || typing) return;
+  const gap = innerHeight > innerWidth ? screen.height - innerHeight : 0;
+  const short = gap > 0 && gap <= 100;
+  document.documentElement.style.setProperty('--gap', `${short ? gap : 0}px`);
+  document.documentElement.classList.toggle('short', short);
+}
+for (const type of ['resize', 'pageshow', 'focusout']) addEventListener(type, () => setTimeout(fillScreen, 50));
+document.addEventListener('visibilitychange', fillScreen);
+fillScreen();
 
 // Reopening the app lands on the home screen: always from the camera, and from a result
 // once it is stale. A quick switch away and back keeps the result on screen.

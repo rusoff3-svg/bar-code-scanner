@@ -178,3 +178,11 @@ test('text read from a photo', () => {
   assert.equal(photo('sugar, wheat flour', false), 'nogo');
   assert.equal(photo('peaches, sugar, pectin'), 'go');
 });
+test('drug-style labels keep only the ingredient lists', () => {
+  const raw = 'Active ingredient Sodium monofluorophosphate 0.76% purpose: Anticavity use: Helps protect. Warnings: keep out of reach. '
+    + 'Directions: brush. Inactive ingredients: sorbitol, water, hydrated silica, glycerin, flavor. Questions? Call us. Contains milk protein.';
+  const text = cleanLabel(raw);
+  assert.equal(text, 'Sodium monofluorophosphate 0.76%. sorbitol, water, hydrated silica, glycerin, flavor. Contains milk protein');
+  const list = cleanLabel(raw.replace(' Contains milk protein.', ''));
+  assert.equal(evaluate(en(list, { scanned: { clear: true } }), { foods: ['meat', 'pork', 'sulfites'] }).verdict, 'go');
+});
