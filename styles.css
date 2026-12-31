@@ -86,6 +86,8 @@ button:active { opacity: .55; }
 #icon { flex: 1 1 96px; min-height: 96px; max-height: 230px; aspect-ratio: 1; stroke-width: 12; animation: pop .35s cubic-bezier(.2, 1.4, .4, 1); }
 .answer svg, .badge svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+#headline { font-size: 1.55em; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+#headline span { display: block; }
 #reasons { font-size: .95em; font-weight: 600; overflow-wrap: anywhere; }
 #result .card { padding: 12px 16px; color: var(--text); }
 #result .product { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -99,8 +101,11 @@ button:active { opacity: .55; }
 #ingredient-list.all { overflow-y: auto; }
 #ingredient-list li { min-width: 0; padding: .3em 0; line-height: 1.25; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 #ingredient-list .wide { grid-column: 1 / -1; }
-#ingredient-list li:not(.more)::first-letter { text-transform: uppercase; }
-#ingredient-list .bad { background: var(--red-soft); border: 0; border-radius: 10px; padding: .32em .5em; margin-bottom: 4px; }
+#ingredient-list li > span { display: block; min-width: 0; }
+#ingredient-list li > span::first-letter { text-transform: uppercase; }
+#ingredient-list .bad { background: var(--red-soft); border: 0; border-radius: 10px; padding: .32em .5em; margin-bottom: 4px;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.bad small { flex: none; max-width: 45%; font-size: .85em; font-weight: 700; text-align: right; }
 mark { background: var(--red); color: #fff; font-weight: 600; padding: .1em .5em; border-radius: 7px; }
 #ingredient-list .more { grid-column: 1 / -1; border: 0; padding: 0; }
 .more button { width: 100%; min-height: 32px; padding: 0; color: var(--tint); font-weight: 600; text-align: left; }

@@ -1,4 +1,4 @@
-import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=4';
+import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=5';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -217,11 +217,12 @@ async function check(codes, { tab = 'scan', saved } = {}) {
     problem('Product not found', 'This product isn’t in the database.');
     return;
   }
-  const { verdict, unknown, ingredients, notes } = evaluate(product, settings);
+  const { verdict, unknown, ingredients, notes, headline } = evaluate(product, settings);
   showResult({
     verdict,
     title: titleOf(product),
     brand: brandOf(product),
+    headline,
     reasons: verdict === 'unknown' ? grouped(unknown) : notes,
     photo: product.image_front_url,
     code: product.code ?? codes[0],
@@ -273,8 +274,11 @@ function showIngredients(items) {
   $('ingredients').hidden = !items.length;
   $('ingredient-list').classList.remove('all');
   $('ingredient-list').replaceChildren(...[...items.filter(isBad), ...items.filter((i) => !isBad(i))].map((pieces) => {
-    const node = el('li', {}, ...pieces.map((p) => (p.hit ? el('mark', { textContent: p.text }) : p.text)));
-    if (isBad(pieces)) node.className = 'bad wide';
+    const node = el('li', {}, el('span', {}, ...pieces.map((p) => (p.hit ? el('mark', { textContent: p.text }) : p.text))));
+    if (isBad(pieces)) {
+      node.className = 'bad wide';
+      node.append(el('small', { textContent: [...new Set(pieces.flatMap((p) => p.why ?? []))].join(', ') }));
+    }
     return node;
   }));
 }
@@ -341,13 +345,15 @@ function showPhoto(url, code, title) {
   setTimeout(() => { if (img.hidden) archive(); }, 3000);
 }
 
-function showResult({ verdict, title, brand, reasons, photo, code, ingredients = [], nutriments, tab }) {
+function showResult({ verdict, title, brand, headline = [], reasons, photo, code, ingredients = [], nutriments, tab }) {
   const [icon, spoken, note] = SCREENS[verdict];
   $('icon').firstElementChild.setAttribute('d', icon);
   $('verdict').textContent = spoken;
   $('product').textContent = title;
   $('brand').textContent = brand;
   $('brand').hidden = !brand;
+  $('headline').hidden = !headline.length;
+  $('headline').replaceChildren(...headline.map((line) => el('span', { textContent: line })));
   $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
@@ -392,8 +398,8 @@ function openHistory() {
   stopCamera();
   const items = loadHistory();
   $('history-list').replaceChildren(...items.map(({ code, at, product }) => {
-    const verdict = product ? evaluate(product, settings).verdict : 'unknown';
-    const detail = [product ? brandOf(product) : `Barcode ${code}`, when(at)].filter(Boolean).join(' · ');
+    const { verdict, headline } = product ? evaluate(product, settings) : { verdict: 'unknown', headline: [] };
+    const detail = [headline[0] ?? (product ? brandOf(product) : `Barcode ${code}`), when(at)].filter(Boolean).join(' · ');
     const button = el('button', { type: 'button' }, badge(verdict), el('span', { className: 'item' },
       el('b', { textContent: product ? titleOf(product) : 'Product not found' }), el('small', { textContent: detail })));
     button.addEventListener('click', () => {

@@ -110,7 +110,8 @@ function findMatches(text, words, except = []) {
   return [...t.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
 }
 
-/** Splits an ingredient text into items, each a list of { text, hit } pieces for display. */
+/** Splits an ingredient text into items, each a list of { text, hit, why } pieces for display.
+ * `ranges` are [start, end, food label]; `why` names the foods behind a highlighted piece. */
 export function splitIngredients(text, ranges = []) {
   const items = [];
   let depth = 0;
@@ -121,6 +122,10 @@ export function splitIngredients(text, ranges = []) {
       const hit = ranges.some(([a, b]) => i >= a && i < b);
       if (pieces.at(-1)?.hit === hit) pieces.at(-1).text += text[i];
       else pieces.push({ text: text[i], hit });
+      if (hit) {
+        const labels = ranges.filter(([a, b]) => i >= a && i < b).map((r) => r[2]);
+        pieces.at(-1).why = [...new Set([...(pieces.at(-1).why ?? []), ...labels])];
+      }
     }
     if (pieces.length) {
       pieces[0].text = pieces[0].text.trimStart();
@@ -182,11 +187,13 @@ function nutrient(product, id) {
 /**
  * settings: { foods: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
  * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
- *             ingredients: { text, hit }[][], notes: string[] }
+ *             ingredients: { text, hit, why }[][], notes: string[], headline: string[] }
+ * `headline` names what triggered a red, such as "Gluten found".
  * `notes` are the `avoid` reasons that no highlighted ingredient shows.
  */
 export function evaluate(product, settings) {
   const avoid = [];
+  const found = { yes: [], traces: [], limits: [] };
   const unknown = [];
   const texts = [product.ingredients_text_en, product.ingredients_text].map((t) => clean(t ?? '')).filter(Boolean);
   const hits = texts.map(() => []);
@@ -203,21 +210,30 @@ export function evaluate(product, settings) {
     ...(settings.custom ?? []).map((w) => ({ label: w, tags: [], words: [w.toLowerCase()], except: [] })),
   ];
   for (const { label, tags, words, except } of checks) {
-    const found = new Set();
+    const matched = new Set();
     const inTexts = new Set();
     texts.forEach((t, i) => {
       for (const range of findMatches(t, words, except)) {
-        hits[i].push(range);
+        hits[i].push([...range, label]);
         inTexts.add(i);
-        found.add(t.slice(...range).toLowerCase());
+        matched.add(t.slice(...range).toLowerCase());
       }
     });
-    if (found.size) {
-      const reason = `${label}: lists ${[...found].map((w) => `“${w}”`).join(', ')}`;
+    if (matched.size) {
+      const reason = `${label}: lists ${[...matched].map((w) => `“${w}”`).join(', ')}`;
       avoid.push(reason);
+      found.yes.push(label);
       listed.push({ reason, inTexts });
-    } else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) avoid.push(`${label}: contains it`);
-    else if (tags.some((t) => traces.includes(t))) avoid.push(`${label}: may contain traces`);
+    } else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) {
+      avoid.push(`${label}: on this product’s allergen list`);
+      found.yes.push(label);
+    }
+    else if (tags.some((t) => traces.includes(t))) {
+      const reason = `${label}: may contain traces`;
+      avoid.push(reason);
+      found.traces.push(label);
+      listed.push({ reason, inTexts: null }); // the headline already says it
+    }
     else if (!readable) unknown.push(`${label}: ${missing}`);
   }
 
@@ -229,6 +245,7 @@ export function evaluate(product, settings) {
     if (amount === null) unknown.push(`${level.label}: amount not on file`);
     else if (amount > level[mode][kind]) {
       avoid.push(`${level.label}: ${+amount.toFixed(2)} g per 100 (your limit ${level[mode][kind]} g)`);
+      found.limits.push(level.label);
     }
   }
 
@@ -237,9 +254,15 @@ export function evaluate(product, settings) {
   // Show the text that explains the answer: one with matches, else one in English, else whatever exists.
   const shown = [hits.findIndex((h) => h.length), texts.findIndex(looksEnglish), 0].find((i) => i >= 0);
   const ingredients = texts.length ? splitIngredients(texts[shown], hits[shown]) : [];
-  const highlighted = new Set(listed.filter((l) => l.inTexts.has(shown)).map((l) => l.reason));
+  const highlighted = new Set(listed.filter((l) => !l.inTexts || l.inTexts.has(shown)).map((l) => l.reason));
   const notes = avoid.filter((r) => !highlighted.has(r));
-  return { verdict, avoid, unknown, ingredients, notes };
+  const names = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
+  const headline = [
+    found.yes.length && `${names(found.yes)} found`,
+    found.traces.length && `May contain ${names(found.traces)}`,
+    found.limits.length && `${names(found.limits)} over your limit`,
+  ].filter(Boolean);
+  return { verdict, avoid, unknown, ingredients, notes, headline };
 }
 
 export function validCheckDigit(code) {

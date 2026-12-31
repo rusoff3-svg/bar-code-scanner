@@ -78,7 +78,7 @@ test('notes keep only the reasons that no highlight shows', () => {
   assert.deepEqual(notes(en('corn'), { foods: ['dairy'] }), []);
   assert.deepEqual(notes(en('corn, milk', { traces_tags: ['en:gluten'], nutriments: { salt_100g: 2 } }),
     { foods: ['dairy', 'gluten'], salt: 'high' }),
-  ['Gluten: may contain traces', 'Salt: 2 g per 100 (your limit 1.5 g)']);
+  ['Salt: 2 g per 100 (your limit 1.5 g)']);
   assert.deepEqual(notes({ ingredients_text_en: 'sugar, milk', ingredients_text: 'sugar, wheat' }, { foods: ['dairy', 'gluten'] }),
     ['Gluten: lists “wheat”']);
 });
@@ -90,4 +90,13 @@ test('sulfites cover sulfur, both spellings and E numbers', () => {
   assert.equal(foodFor('Sulfur').id, 'sulfites');
   assert.equal(foodFor('GLUTEN').id, 'gluten');
   assert.equal(foodFor('palm oil'), undefined);
+});
+test('a red always names what triggered it', () => {
+  const p = en('oats, milk', { traces_tags: ['en:nuts'], nutriments: { salt_100g: 2 } });
+  const r = evaluate(p, { foods: ['gluten', 'dairy', 'nuts'], salt: 'high' });
+  assert.deepEqual(r.headline, ['Gluten and Dairy found', 'May contain Tree nuts', 'Salt over your limit']);
+  assert.deepEqual(r.ingredients.map((i) => i[0].why), [['Gluten'], ['Dairy']]);
+  const tagged = evaluate(en('flour blend', { allergens_tags: ['en:gluten'] }), { foods: ['gluten'] });
+  assert.deepEqual([tagged.headline, tagged.notes], [['Gluten found'], ['Gluten: on this product’s allergen list']]);
+  assert.deepEqual(evaluate(en('corn'), { foods: ['gluten'] }).headline, []);
 });
