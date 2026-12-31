@@ -1,4 +1,4 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=14';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=15';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -272,6 +272,7 @@ function judge(product, code, tab) {
 const LABEL = 'label-'; // history code for things without a barcode
 const TESSERACT = new URL('vendor/tesseract/', document.baseURI).href;
 const CLEAR = 60; // below this confidence the text missed ingredients in tests on real labels
+const LOAD_MS = 60000;
 const MAX_DOUBTFUL = 0.15; // well-read real labels had up to 14% doubtful words, poorly read ones 20% or more
 let target = {}; // what the photo is for: { code, product }, or {} without a barcode
 let readText = null; // { text, clear } as first read, to tell whether the person corrected it
@@ -371,7 +372,7 @@ async function readPhoto(file) {
   let worker;
   $('label-check').disabled = true;
   try {
-    status('Getting ready…');
+    status('Getting ready… The first time can take a minute.');
     URL.revokeObjectURL(photoUrl);
     photoUrl = URL.createObjectURL(file);
     const img = $('label-photo');
@@ -382,13 +383,16 @@ async function readPhoto(file) {
     thumb = thumbnail(img);
     labelFile = file;
     if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
-    worker = await window.Tesseract.createWorker('eng', 1, {
+    const loading = window.Tesseract.createWorker('eng', 1, {
       workerPath: `${TESSERACT}worker.min.js`,
       corePath: `${TESSERACT}tesseract-core-simd-lstm.wasm.js`,
       langPath: TESSERACT.slice(0, -1),
       workerBlobURL: false,
       logger: (m) => { if (m.status === 'recognizing text') status(`Reading… ${Math.round(m.progress * 100)}%`); },
     });
+    // On a weak signal the first download (about 7 MB) can stall without an error.
+    worker = await Promise.race([loading, new Promise((_, fail) => { setTimeout(() => fail(new Error('reader timed out')), LOAD_MS); })])
+      .catch((err) => { loading.then((w) => w.terminate(), () => {}); throw err; });
     if (mine !== session) return;
     const { data } = await worker.recognize(canvas, { rotateAuto: true }, { text: true, blocks: true });
     if (mine !== session) return;
@@ -404,7 +408,7 @@ async function readPhoto(file) {
         : 'Hard to read. Take it again, closer and in better light, or fix the words below.');
   } catch (err) {
     console.error(err);
-    status('Couldn’t read the photo. Try again, or type the ingredients below.');
+    status('Couldn’t read the photo. Check your connection and try again, or type the ingredients below.');
   } finally {
     worker?.terminate();
     if (mine === session) $('label-check').disabled = false;
