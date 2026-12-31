@@ -272,4 +272,4 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera(); else openScan();
 });
 
-if (chosenLabels().length) openScan(); else openSetup();
+openSetup(); // home screen: saved picks are already selected, the camera starts on request
