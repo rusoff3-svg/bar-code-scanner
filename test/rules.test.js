@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, expandUpcE, productCodes, splitIngredients } from '../rules.js';
+import { evaluate, expandUpcE, foodFor, productCodes, splitIngredients } from '../rules.js';
 
 const en = (text, extra = {}) => ({ lang: 'en', ingredients_text: text, ...extra });
 const verdict = (product, ...foods) => evaluate(product, { foods }).verdict;
@@ -81,4 +81,13 @@ test('notes keep only the reasons that no highlight shows', () => {
   ['Gluten: may contain traces', 'Salt: 2 g per 100 (your limit 1.5 g)']);
   assert.deepEqual(notes({ ingredients_text_en: 'sugar, milk', ingredients_text: 'sugar, wheat' }, { foods: ['dairy', 'gluten'] }),
     ['Gluten: lists “wheat”']);
+});
+test('sulfites cover sulfur, both spellings and E numbers', () => {
+  for (const text of ['Apricots, sulfur dioxide', 'corn, sodium metabisulfite', 'corn, potassium metabisulphite', 'corn, sulphites', 'corn, preservative (E220)']) {
+    assert.equal(verdict(en(text), 'sulfites'), 'nogo', text);
+  }
+  assert.equal(verdict(en('corn, calcium sulfate'), 'sulfites'), 'go');
+  assert.equal(foodFor('Sulfur').id, 'sulfites');
+  assert.equal(foodFor('GLUTEN').id, 'gluten');
+  assert.equal(foodFor('palm oil'), undefined);
 });

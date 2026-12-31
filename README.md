@@ -22,6 +22,6 @@ Phone web app: choose the foods you avoid, scan a barcode, get a full-screen ans
 - `app.js` – screens, camera, product lookup
 - `vendor/` – barcode reader (`barcode-detector` 3.2.6, `zxing-wasm` 3.1.9; both MIT)
 - Product data: [Open Food Facts](https://world.openfoodfacts.org), crowd-sourced, ODbL licence
-- The avoid list stays on the phone; only the barcode is sent to Open Food Facts
+- The avoid list and scan history stay on the phone; only the barcode is sent to Open Food Facts
 
 Not a medical device. With a serious allergy or celiac disease, always read the package.

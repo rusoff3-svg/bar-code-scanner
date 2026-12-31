@@ -61,7 +61,7 @@ export const FOODS = [
     words: ['sesame', 'tahini', 'benne', 'gingelly'], except: ['sesame[- ]free'],
   },
   {
-    id: 'meat', label: 'Meat & poultry', tags: ['en:meat', 'en:poultry', 'en:beef', 'en:pork', 'en:chicken'],
+    id: 'meat', label: 'Meat', tags: ['en:meat', 'en:poultry', 'en:beef', 'en:pork', 'en:chicken'],
     words: ['meat', 'beef', 'pork', 'chicken', 'turkey', 'poultry', 'lamb', 'mutton', 'veal', 'ham', 'bacon',
       'sausage', 'duck', 'goose', 'venison', 'bison', 'pepperoni', 'salami', 'prosciutto', 'pancetta', 'chorizo',
       'liver', 'lard', 'tallow', 'suet', 'gelatin', 'gelatine', 'collagen', 'bone broth'],
@@ -74,7 +74,20 @@ export const FOODS = [
       'gelatin', 'gelatine'],
     except: ['(?:vegan|vegetarian|veggie|plant[- ]based|turkey|beef) (?:ham|bacon|pepperoni|salami)', '(?:beef|fish) gelatine?'],
   },
+  {
+    id: 'sulfites', label: 'Sulfites', tags: ['en:sulphur-dioxide-and-sulphites'], aliases: ['sulfur', 'sulphur', 'sulfite', 'sulphite', 'sulphites'],
+    words: ['sulfur', 'sulphur', 'sulfur dioxide', 'sulphur dioxide', 'sulfite', 'sulphite', 'bisulfite', 'bisulphite',
+      'metabisulfite', 'metabisulphite', 'hydrosulfite', 'e220', 'e221', 'e222', 'e223', 'e224', 'e225', 'e226', 'e227', 'e228'],
+    except: ['(?:sulfite|sulphite|sulfur|sulphur)[- ]free'],
+  },
 ];
+
+// Three even columns on screen, so the order here is the reading order.
+const ORDER = ['gluten', 'dairy', 'eggs', 'peanuts', 'nuts', 'sesame', 'soy', 'fish', 'shellfish', 'meat', 'pork', 'sulfites'];
+FOODS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+
+/** The built-in food a typed word stands for, if any. */
+export const foodFor = (word) => FOODS.find((f) => [f.label.toLowerCase(), ...(f.aliases ?? [])].includes(word.toLowerCase()));
 
 // Limits per 100 g (or 100 ml for drinks), from the UK front-of-pack label bands.
 export const LEVELS = [

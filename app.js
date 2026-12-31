@@ -1,9 +1,12 @@
-import { FOODS, LEVELS, evaluate, productCodes } from './rules.js?v=2';
+import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=4';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
-const FIELDS = ['image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
-  'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
+const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
+const FIELDS = ['code', 'image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en',
+  'ingredients_tags', 'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
+const HISTORY_KEY = 'scan-history';
+const HISTORY_MAX = 100;
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -12,14 +15,16 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
-let settings = load();
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function write(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode or full: keep for this visit */ }
+}
+
+const settings = { foods: [], custom: [], salt: '', sugar: '', ...read(SETTINGS_KEY, {}) };
 let stream = null;
 let session = 0; // bumped whenever scanning stops, so stale camera/lookup work is ignored
-
-function load() {
-  const empty = { foods: [], custom: [], salt: '', sugar: '' };
-  try { return { ...empty, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) }; } catch { return empty; }
-}
 
 function chosenLabels() {
   return [
@@ -29,16 +34,20 @@ function chosenLabels() {
   ];
 }
 
-function show(screen, colour = '') {
-  for (const id of ['setup', 'scan', 'result']) $(id).hidden = id !== screen;
+function show(screen, colour = '', tab = screen) {
+  for (const id of ['setup', 'scan', 'result', 'history']) $(id).hidden = id !== screen;
+  for (const id of ['setup', 'scan', 'history']) {
+    if (id === tab) $(`tab-${id}`).setAttribute('aria-current', 'page');
+    else $(`tab-${id}`).removeAttribute('aria-current');
+  }
   document.body.className = colour;
   scrollTo(0, 0);
 }
 
-// ---------- Setup ----------
-const bubble = (name, value, label) => el('label', {},
-  el('input', { type: 'checkbox', name, value }), el('span', { textContent: label }));
-for (const f of FOODS) $('foods').append(bubble('food', f.id, f.label));
+// ---------- My foods (home) ----------
+for (const f of FOODS) {
+  $('foods').append(el('label', {}, el('input', { type: 'checkbox', name: 'food', value: f.id }), el('span', { textContent: f.label })));
+}
 const MODES = [['', 'Off'], ['high', 'Avoid high'], ['strict', 'Low only']];
 for (const l of LEVELS) {
   $('levels').append(el('fieldset', { className: 'level' }, el('legend', { textContent: l.label }),
@@ -46,61 +55,63 @@ for (const l of LEVELS) {
       el('input', { type: 'radio', name: `level-${l.id}`, value }), el('span', { textContent: label }))))));
 }
 const limits = (mode) => LEVELS.map((l) => `${l[mode].food} g ${l.label.toLowerCase()}`).join(' or ');
-$('limits-note').textContent = `Avoid high: over ${limits('high')} per 100\u00a0g. `
-  + `Low only: up to ${limits('strict')} per 100\u00a0g. Drinks have lower limits.`;
+$('limits-note').textContent = `Per 100\u00a0g. High: over ${limits('high')}. Low: up to ${limits('strict')}. Lower for drinks.`;
 
-// Turns typed ingredients into selected bubbles, ahead of the built-in ones.
+function renderHome() {
+  for (const box of document.querySelectorAll('[name=food]')) box.checked = settings.foods.includes(box.value);
+  for (const l of LEVELS) document.querySelector(`[name=level-${l.id}][value="${settings[l.id]}"]`).checked = true;
+  $('own').hidden = !settings.custom.length;
+  $('own').replaceChildren(...settings.custom.map((word) => {
+    const button = el('button', { type: 'button', ariaLabel: `Remove ${word}` }, el('span', { textContent: word }), el('i', { textContent: '✕', ariaHidden: 'true' }));
+    button.addEventListener('click', () => {
+      settings.custom = settings.custom.filter((w) => w !== word);
+      save();
+    });
+    return el('li', {}, button);
+  }));
+}
+
+// Every tap is saved, so there is no save button.
+function save() {
+  write(SETTINGS_KEY, settings);
+  if (chosenLabels().length) $('setup-error').textContent = '';
+  renderHome();
+}
+
 function addCustom(words) {
   for (const word of words.map((w) => w.trim()).filter(Boolean)) {
-    const same = [...document.querySelectorAll('#foods label')]
-      .find((l) => l.textContent.toLowerCase() === word.toLowerCase());
-    const chip = same ?? bubble('custom', word, word);
-    if (!same) $('foods').prepend(chip);
-    chip.querySelector('input').checked = true;
+    const food = foodFor(word); // "sulfur" or "gluten" turns on the built-in, which knows more words
+    if (food) settings.foods = [...new Set([...settings.foods, food.id])];
+    else if (!settings.custom.some((w) => w.toLowerCase() === word.toLowerCase())) settings.custom = [word, ...settings.custom];
   }
 }
 
 function addTyped() {
   addCustom($('custom').value.split(','));
   $('custom').value = '';
-  $('setup-error').textContent = '';
+  save();
 }
-
-$('add').addEventListener('click', addTyped);
-$('custom').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.isComposing) return;
-  e.preventDefault();
-  addTyped();
-});
 
 function openSetup() {
   stopCamera();
-  for (const box of document.querySelectorAll('[name=food]')) box.checked = settings.foods.includes(box.value);
-  for (const l of LEVELS) document.querySelector(`[name=level-${l.id}][value="${settings[l.id]}"]`).checked = true;
-  for (const box of document.querySelectorAll('[name=custom]')) box.parentElement.remove();
-  addCustom([...settings.custom].reverse());
   $('custom').value = '';
   $('setup-error').textContent = '';
+  renderHome();
   show('setup');
 }
 
-$('form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  addTyped(); // include anything typed but not yet added
-  settings = {
-    foods: [...document.querySelectorAll('[name=food]:checked')].map((b) => b.value),
-    custom: [...document.querySelectorAll('[name=custom]:checked')].map((b) => b.value),
-    ...Object.fromEntries(LEVELS.map((l) => [l.id, document.querySelector(`[name=level-${l.id}]:checked`).value])),
-  };
-  if (!chosenLabels().length) {
-    $('setup-error').textContent = 'Choose at least one thing to avoid.';
-    return;
+$('add').addEventListener('click', addTyped);
+$('form').addEventListener('submit', (e) => { e.preventDefault(); addTyped(); });
+$('form').addEventListener('change', ({ target }) => {
+  if (target.name === 'food') {
+    settings.foods = settings.foods.filter((id) => id !== target.value);
+    if (target.checked) settings.foods.push(target.value);
+    save();
+  } else if (target.name.startsWith('level-')) {
+    settings[target.name.slice(6)] = target.value;
+    save();
   }
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* private mode: keep for this visit */ }
-  openScan();
 });
-
-$('form').addEventListener('input', () => { $('setup-error').textContent = ''; });
 
 // ---------- Scan ----------
 const { BarcodeDetector, prepareZXingModule } = window.BarcodeDetectionAPI;
@@ -115,6 +126,12 @@ function stopCamera() {
 }
 
 async function openScan() {
+  if (!$('setup').hidden) addTyped(); // include anything typed but not yet added
+  if (!chosenLabels().length) {
+    openSetup();
+    $('setup-error').textContent = 'Choose at least one food to avoid first.';
+    return;
+  }
   stopCamera();
   const mine = session;
   $('avoiding').textContent = `Avoiding: ${chosenLabels().join(', ')}`;
@@ -162,7 +179,7 @@ $('manual').addEventListener('submit', (e) => {
   else $('status').textContent = 'That number isn’t a valid barcode. Check the digits.';
 });
 
-// ---------- Lookup and result ----------
+// ---------- Lookup ----------
 async function lookup(codes) {
   for (const code of codes) {
     const res = await fetch(`${API}${code}.json?fields=${FIELDS}`, { signal: AbortSignal.timeout(12000) });
@@ -174,35 +191,43 @@ async function lookup(codes) {
   return null;
 }
 
-async function check(codes) {
+const titleOf = (p) => p.product_name?.trim() || 'Unnamed product';
+const brandOf = (p) => [p.brands?.split(',')[0].trim(), p.quantity?.trim().replace(/\s+[e℮]$/, '')].filter(Boolean).join(' · ');
+
+// `saved` is the copy kept in History, used when there is no connection.
+async function check(codes, { tab = 'scan', saved } = {}) {
   stopCamera();
   const mine = session;
   $('status').textContent = 'Checking…';
+  const problem = (title, reason) => showResult({ verdict: 'unknown', title, brand: `Barcode ${codes[0]}`, reasons: [reason], tab });
   let product;
   try {
     product = await lookup(codes);
+    if (mine !== session) return;
+    remember(codes[0], product);
   } catch {
-    if (mine === session) {
-      showResult({ verdict: 'unknown', code: codes[0], title: 'Couldn’t check this item',
-        reasons: ['Couldn’t reach the food database. Check your connection and try again.'] });
+    if (mine !== session) return;
+    if (!saved) {
+      problem('Couldn’t check this item', 'Couldn’t reach the food database. Check your connection and try again.');
+      return;
     }
-    return;
+    product = saved;
   }
-  if (mine !== session) return;
   if (!product) {
-    showResult({ verdict: 'unknown', code: codes[0], title: 'Product not found', reasons: ['This product isn’t in the database.'] });
+    problem('Product not found', 'This product isn’t in the database.');
     return;
   }
   const { verdict, unknown, ingredients, notes } = evaluate(product, settings);
   showResult({
     verdict,
-    code: codes[0],
-    title: product.product_name?.trim() || 'Unnamed product',
-    brand: [product.brands?.split(',')[0].trim(), product.quantity?.trim().replace(/\s+[e℮]$/, '')].filter(Boolean).join(' · '),
+    title: titleOf(product),
+    brand: brandOf(product),
     reasons: verdict === 'unknown' ? grouped(unknown) : notes,
     photo: product.image_front_url,
+    code: product.code ?? codes[0],
     ingredients,
     nutriments: product.nutriments,
+    tab,
   });
 }
 
@@ -217,56 +242,183 @@ function grouped(reasons) {
   return [...byWhy].map(([why, names]) => `${names.join(', ')}: ${why}`);
 }
 
+// ---------- Result ----------
 const SCREENS = {
-  go: ['M22 53 L42 73 L79 29', 'None of your avoided foods found', 'Based on public data. Recipes change, so check the package if you have an allergy.'],
-  nogo: ['M26 26 L74 74 M74 26 L26 74', 'Avoid', ''],
+  go: ['M22 53 L42 73 L79 29', 'None of your avoided foods found', 'Public data can be out of date. Allergy? Read the package.'],
+  nogo: ['M26 26 L74 74 M74 26 L26 74', 'Avoid', 'Public data can be out of date.'],
   unknown: ['M33 34 C33 12 69 12 69 35 C69 50 50 50 50 65 M50 83 V83.1', 'Check the label', 'Not enough information. Read the package.'],
 };
 
-const NUTRIENTS = [['Sugar', 'sugars_100g'], ['Salt', 'salt_100g'], ['Fat', 'fat_100g']];
+const NUTRIENTS = [['Calories', 'energy-kcal_100g'], ['Sugar', 'sugars_100g'], ['Salt', 'salt_100g'], ['Fat', 'fat_100g']];
 
 function showNutrition(nutriments = {}) {
   const amount = (key) => {
     const v = nutriments[key];
     return v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
   };
-  const kcal = amount('energy-kcal_100g');
-  $('kcal').hidden = kcal === null;
-  $('kcal').textContent = `${Math.round(kcal)} kcal`;
-  $('nutrients').replaceChildren(...NUTRIENTS.map(([label, key]) => el('div', {}, el('dt', { textContent: label }),
-    el('dd', { textContent: amount(key) === null ? '–' : `${+amount(key).toFixed(1)} g` }))));
-  $('nutrition').hidden = kcal === null && NUTRIENTS.every(([, key]) => amount(key) === null);
+  const text = (key) => {
+    const v = amount(key);
+    if (v === null) return '–';
+    return key.startsWith('energy') ? `${Math.round(v)}` : `${+v.toFixed(1)} g`;
+  };
+  $('nutrients').replaceChildren(...NUTRIENTS.map(([label, key]) => el('div', {},
+    el('dt', { textContent: label }), el('dd', { textContent: text(key) }))));
+  $('nutrition').hidden = NUTRIENTS.every(([, key]) => amount(key) === null);
 }
 
-function showResult({ verdict, code, title, brand = '', reasons, photo = '', ingredients = [], nutriments }) {
+const isBad = (pieces) => pieces.some((p) => p.hit);
+
+// No-go ingredients come first so they are always on screen; the rest keep the package order.
+function showIngredients(items) {
+  $('ingredients').hidden = !items.length;
+  $('ingredient-list').classList.remove('all');
+  $('ingredient-list').replaceChildren(...[...items.filter(isBad), ...items.filter((i) => !isBad(i))].map((pieces) => {
+    const node = el('li', {}, ...pieces.map((p) => (p.hit ? el('mark', { textContent: p.text }) : p.text)));
+    if (isBad(pieces)) node.className = 'bad wide';
+    return node;
+  }));
+}
+
+// Fits the ingredients into the space left: smaller text first, then a "+N more" button.
+function fitIngredients() {
+  const list = $('ingredient-list');
+  if ($('result').hidden || $('ingredients').hidden || list.classList.contains('all')) return;
+  list.querySelector('.more')?.remove();
+  const items = [...list.children];
+  for (const item of items) item.hidden = false;
+  const fits = () => list.scrollHeight <= list.clientHeight + 1;
+  for (const size of [1, 0.94, 0.88, 0.82, 0.76]) {
+    list.style.fontSize = `max(13px, ${size}em)`;
+    // Two columns, but a name that would wrap gets the full width.
+    const plain = items.filter((item) => !item.classList.contains('bad'));
+    for (const item of plain) item.classList.remove('wide');
+    const line = parseFloat(getComputedStyle(list).fontSize) * 1.25;
+    const wraps = plain.filter((item) => item.clientHeight > line * 2);
+    for (const item of wraps) item.classList.add('wide');
+    if (fits()) return;
+  }
+  const button = el('button', { type: 'button' });
+  button.addEventListener('click', () => {
+    button.parentElement.remove();
+    for (const item of items) item.hidden = false;
+    list.classList.add('all');
+  });
+  list.append(el('li', { className: 'more' }, button));
+  for (let shown = items.length - 1; shown >= 1; shown -= 1) {
+    items[shown].hidden = true;
+    button.textContent = `+${items.length - shown} more`;
+    if (fits()) return;
+  }
+  list.classList.add('all'); // even one item is too tall: let the card scroll
+}
+
+// The photo server sometimes fails, so fall back to the database's public photo archive.
+let photoJob = 0;
+function showPhoto(url, code, title) {
+  photoJob += 1;
+  const job = photoJob;
+  const img = $('photo');
+  img.hidden = true; // shown once loaded, so a slow or missing photo never delays the answer
+  img.onload = null;
+  img.onerror = null;
+  img.removeAttribute('src');
+  img.alt = `Photo of ${title}`;
+  const [, folder, side] = url?.match(/^https:\/\/[^/]+\/images\/products\/([\d/]+)\/(front_\w+)\./) ?? [];
+  if (!folder) return;
+  let triedArchive = false;
+  const archive = async () => {
+    if (triedArchive || job !== photoJob) return;
+    triedArchive = true;
+    try {
+      const res = await fetch(`${API}${code}.json?fields=images`, { signal: AbortSignal.timeout(8000) });
+      const id = (await res.json()).product?.images?.[side]?.imgid;
+      if (id && job === photoJob && img.hidden) img.src = `${PHOTO_ARCHIVE}${folder}/${encodeURIComponent(id)}.400.jpg`;
+    } catch { /* no photo */ }
+  };
+  img.onload = () => { img.hidden = false; fitIngredients(); };
+  img.onerror = archive;
+  img.src = url;
+  setTimeout(() => { if (img.hidden) archive(); }, 3000);
+}
+
+function showResult({ verdict, title, brand, reasons, photo, code, ingredients = [], nutriments, tab }) {
   const [icon, spoken, note] = SCREENS[verdict];
   $('icon').firstElementChild.setAttribute('d', icon);
   $('verdict').textContent = spoken;
   $('product').textContent = title;
   $('brand').textContent = brand;
   $('brand').hidden = !brand;
-  $('barcode').textContent = `Barcode · ${code}`;
-  showNutrition(nutriments);
   $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
-  $('photo').hidden = true; // shown once loaded, so a slow or missing photo never delays the answer
-  $('photo').removeAttribute('src');
-  $('photo').alt = `Photo of ${title}`;
-  if (photo?.startsWith('https://')) $('photo').src = photo;
-  $('ingredients').hidden = !ingredients.length;
-  $('ingredient-list').replaceChildren(...ingredients.map((pieces) => el('li',
-    { className: pieces.some((p) => p.hit) ? 'bad' : '' },
-    ...pieces.map((p) => (p.hit ? el('mark', { textContent: p.text }) : p.text)))));
-  show('result', verdict);
+  showNutrition(nutriments);
+  showPhoto(photo, code, title);
+  showIngredients(ingredients);
+  show('result', verdict, tab);
+  fitIngredients();
   $('verdict').focus();
   navigator.vibrate?.(verdict === 'go' ? 80 : [200, 100, 200]);
 }
 
-$('photo').addEventListener('load', () => { $('photo').hidden = false; });
-$('edit').addEventListener('click', openSetup);
-$('edit-list').addEventListener('click', openSetup);
-$('next').addEventListener('click', openScan);
+// ---------- History ----------
+const loadHistory = () => {
+  const items = read(HISTORY_KEY, []);
+  return Array.isArray(items) ? items : [];
+};
+
+// Keeps the product data, not the colour, so History always judges by the current list.
+function remember(code, product) {
+  const nutriments = Object.fromEntries([...NUTRIENTS.map(([, key]) => key), 'sodium_100g']
+    .filter((k) => product?.nutriments?.[k] !== undefined).map((k) => [k, product.nutriments[k]]));
+  const item = { code, at: Date.now(), product: product && { ...product, nutriments } };
+  write(HISTORY_KEY, [item, ...loadHistory().filter((i) => i.code !== code)].slice(0, HISTORY_MAX));
+}
+
+function when(at) {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function badge(verdict) {
+  const svg = $('icon').cloneNode(true);
+  svg.removeAttribute('id');
+  svg.firstElementChild.setAttribute('d', SCREENS[verdict][0]);
+  return el('span', { className: `badge ${verdict}`, role: 'img', ariaLabel: SCREENS[verdict][1] }, svg);
+}
+
+function openHistory() {
+  stopCamera();
+  const items = loadHistory();
+  $('history-list').replaceChildren(...items.map(({ code, at, product }) => {
+    const verdict = product ? evaluate(product, settings).verdict : 'unknown';
+    const detail = [product ? brandOf(product) : `Barcode ${code}`, when(at)].filter(Boolean).join(' · ');
+    const button = el('button', { type: 'button' }, badge(verdict), el('span', { className: 'item' },
+      el('b', { textContent: product ? titleOf(product) : 'Product not found' }), el('small', { textContent: detail })));
+    button.addEventListener('click', () => {
+      button.style.opacity = '.5';
+      check([code], { tab: 'history', saved: product });
+    });
+    return el('li', {}, button);
+  }));
+  for (const id of ['history-list', 'history-note', 'clear']) $(id).hidden = !items.length;
+  $('history-empty').hidden = items.length > 0;
+  show('history');
+}
+
+$('clear').addEventListener('click', () => {
+  if (!confirm('Clear all scan history?')) return;
+  write(HISTORY_KEY, []);
+  openHistory();
+});
+
+// ---------- App ----------
+$('tab-setup').addEventListener('click', openSetup);
+$('tab-scan').addEventListener('click', openScan);
+$('tab-history').addEventListener('click', openHistory);
+addEventListener('resize', fitIngredients);
+
 // Reopening the app lands on the home screen: always from the camera, and from a result
 // once it is stale. A quick switch away and back keeps the result on screen.
 const STALE_RESULT_MS = 2 * 60 * 1000;
@@ -278,4 +430,9 @@ document.addEventListener('visibilitychange', () => {
   } else if (!$('result').hidden && Date.now() - hiddenAt > STALE_RESULT_MS) openSetup();
 });
 
+// Lists saved before a built-in existed (such as "sulfur") move to the built-in.
+const typed = [...settings.custom].reverse();
+settings.custom = [];
+addCustom(typed);
+write(SETTINGS_KEY, settings);
 openSetup(); // home screen: saved picks are already selected, the camera starts on request
