@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Food Scanner</title>
-  <meta name="theme-color" content="#14213d">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Food Scanner">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,38 +15,50 @@
 </head>
 <body>
   <main id="setup" hidden>
-    <h1>What do you avoid?</h1>
+    <h1>My Foods to Avoid</h1>
     <form id="form">
-      <div id="foods" class="chips"></div>
-      <div id="levels"></div>
-      <div class="field">
-        <label for="custom">Add your own ingredient</label>
-        <div class="row">
-          <input id="custom" type="text" placeholder="e.g. palm oil" autocapitalize="none" enterkeyhint="done">
-          <button id="add" type="button">Add</button>
+      <section>
+        <h2>Tap to avoid</h2>
+        <div class="card">
+          <div id="foods" class="chips"></div>
+          <div class="row add">
+            <input id="custom" type="text" placeholder="Add your own, e.g. palm oil" aria-label="Add your own ingredient"
+              autocapitalize="none" autocomplete="off" enterkeyhint="done">
+            <button id="add" type="button" class="plain">Add</button>
+          </div>
         </div>
-        <small>It becomes a bubble at the top. Tap it off and save to remove it.</small>
+        <p class="footer">Your own ingredients appear first. To remove one, turn it off and save.</p>
+      </section>
+      <section>
+        <h2>Limits</h2>
+        <div id="levels" class="card"></div>
+        <p id="limits-note" class="footer"></p>
+      </section>
+      <p class="footer">Results come from Open Food Facts, a public database that can be wrong or out of date.
+        For a serious allergy or celiac disease, always read the package.</p>
+      <div class="bar">
+        <p id="setup-error" class="error" role="alert"></p>
+        <button class="primary">Save and Scan</button>
       </div>
-      <p id="setup-error" class="error" role="alert"></p>
-      <button class="primary">Save and scan</button>
     </form>
-    <p class="note">Results come from Open Food Facts, a public database that can be wrong or out of date.
-      For a serious allergy or celiac disease, always read the package.</p>
   </main>
 
   <main id="scan" hidden>
-    <header><p id="avoiding"></p><button id="edit" type="button">Edit</button></header>
-    <div class="camera"><video id="video" playsinline muted></video><div class="frame"></div></div>
-    <p id="status" role="status"></p>
-    <form id="manual" class="row">
-      <input id="code" inputmode="numeric" placeholder="Or type the barcode number" aria-label="Barcode number">
-      <button>Check</button>
-    </form>
+    <video id="video" playsinline muted></video>
+    <div class="reticle" aria-hidden="true"></div>
+    <p id="status" class="glass" role="status"></p>
+    <div class="glass sheet">
+      <header><p id="avoiding"></p><button id="edit" type="button" class="plain">Edit</button></header>
+      <form id="manual" class="row">
+        <input id="code" inputmode="numeric" autocomplete="off" placeholder="Type barcode number" aria-label="Barcode number">
+        <button class="plain">Check</button>
+      </form>
+    </div>
   </main>
 
   <main id="result" hidden>
     <div class="answer">
-      <div id="icon" aria-hidden="true"></div>
+      <svg id="icon" viewBox="0 0 100 100" aria-hidden="true"><path/></svg>
       <h1 id="verdict" class="sr-only" tabindex="-1"></h1>
     </div>
     <img id="photo" alt="" hidden>
@@ -51,10 +66,10 @@
     <ul id="reasons"></ul>
     <section id="ingredients">
       <h2>Ingredients</h2>
-      <ul id="ingredient-list"></ul>
+      <ul id="ingredient-list" class="card"></ul>
     </section>
-    <p id="footnote" class="note"></p>
-    <button id="next" type="button" class="primary">Scan next item</button>
+    <p id="footnote"></p>
+    <div class="bar"><button id="next" type="button" class="primary">Scan Next Item</button></div>
   </main>
 
   <script src="vendor/barcode-detector.js"></script>

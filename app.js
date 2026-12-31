@@ -39,12 +39,15 @@ function show(screen, colour = '') {
 const bubble = (name, value, label) => el('label', {},
   el('input', { type: 'checkbox', name, value }), el('span', { textContent: label }));
 for (const f of FOODS) $('foods').append(bubble('food', f.id, f.label));
+const MODES = [['', 'Off'], ['high', 'Avoid high'], ['strict', 'Low only']];
 for (const l of LEVELS) {
-  $('levels').append(el('label', {}, l.label, el('select', { id: `level-${l.id}` },
-    new Option('Don’t check', ''),
-    new Option(`Avoid over ${l.high.food}%`, 'high'),
-    new Option(`Avoid over ${l.strict.food}%`, 'strict'))));
+  $('levels').append(el('fieldset', { className: 'level' }, el('legend', { textContent: l.label }),
+    el('div', { className: 'segments' }, ...MODES.map(([value, label]) => el('label', {},
+      el('input', { type: 'radio', name: `level-${l.id}`, value }), el('span', { textContent: label }))))));
 }
+const limits = (mode) => LEVELS.map((l) => `${l[mode].food} g ${l.label.toLowerCase()}`).join(' or ');
+$('limits-note').textContent = `Avoid high: over ${limits('high')} per 100\u00a0g. `
+  + `Low only: up to ${limits('strict')} per 100\u00a0g. Drinks have lower limits.`;
 
 // Turns typed ingredients into selected bubbles, ahead of the built-in ones.
 function addCustom(words) {
@@ -73,7 +76,7 @@ $('custom').addEventListener('keydown', (e) => {
 function openSetup() {
   stopCamera();
   for (const box of document.querySelectorAll('[name=food]')) box.checked = settings.foods.includes(box.value);
-  for (const l of LEVELS) $(`level-${l.id}`).value = settings[l.id];
+  for (const l of LEVELS) document.querySelector(`[name=level-${l.id}][value="${settings[l.id]}"]`).checked = true;
   for (const box of document.querySelectorAll('[name=custom]')) box.parentElement.remove();
   addCustom([...settings.custom].reverse());
   $('custom').value = '';
@@ -87,7 +90,7 @@ $('form').addEventListener('submit', (e) => {
   settings = {
     foods: [...document.querySelectorAll('[name=food]:checked')].map((b) => b.value),
     custom: [...document.querySelectorAll('[name=custom]:checked')].map((b) => b.value),
-    ...Object.fromEntries(LEVELS.map((l) => [l.id, $(`level-${l.id}`).value])),
+    ...Object.fromEntries(LEVELS.map((l) => [l.id, document.querySelector(`[name=level-${l.id}]:checked`).value])),
   };
   if (!chosenLabels().length) {
     $('setup-error').textContent = 'Choose at least one thing to avoid.';
@@ -192,18 +195,29 @@ async function check(codes) {
   const brand = product.brands?.split(',')[0].trim() ?? '';
   const repeated = title.toLowerCase().includes(brand.toLowerCase());
   const name = [repeated ? '' : brand, title].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
-  showResult(verdict, name, verdict === 'unknown' ? unknown : notes, product.image_front_url, ingredients);
+  showResult(verdict, name, verdict === 'unknown' ? grouped(unknown) : notes, product.image_front_url, ingredients);
+}
+
+// "Gluten: no list", "Dairy: no list" -> "Gluten, Dairy: no list"
+function grouped(reasons) {
+  const byWhy = new Map();
+  for (const r of reasons) {
+    const cut = r.lastIndexOf(': ');
+    const why = r.slice(cut + 2);
+    byWhy.set(why, [...(byWhy.get(why) ?? []), r.slice(0, cut)]);
+  }
+  return [...byWhy].map(([why, names]) => `${names.join(', ')}: ${why}`);
 }
 
 const SCREENS = {
-  go: ['✓', 'None of your avoided foods found', 'Based on public data. Recipes change, so check the package if you have an allergy.'],
-  nogo: ['✕', 'Avoid', ''],
-  unknown: ['?', 'Check the label', 'Not enough information. Read the package.'],
+  go: ['M22 53 L42 73 L79 29', 'None of your avoided foods found', 'Based on public data. Recipes change, so check the package if you have an allergy.'],
+  nogo: ['M26 26 L74 74 M74 26 L26 74', 'Avoid', ''],
+  unknown: ['M33 34 C33 12 69 12 69 35 C69 50 50 50 50 65 M50 83 V83.1', 'Check the label', 'Not enough information. Read the package.'],
 };
 
 function showResult(verdict, name, reasons, photo = '', ingredients = []) {
   const [icon, title, note] = SCREENS[verdict];
-  $('icon').textContent = icon;
+  $('icon').firstElementChild.setAttribute('d', icon);
   $('verdict').textContent = title;
   $('product').textContent = name;
   $('reasons').hidden = !reasons.length;
