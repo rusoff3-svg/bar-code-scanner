@@ -1,4 +1,4 @@
-import { FOODS, LEVELS, evaluate, productCodes } from './rules.js';
+import { FOODS, LEVELS, evaluate, productCodes } from './rules.js?v=2';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const FIELDS = ['image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
@@ -267,9 +267,15 @@ $('photo').addEventListener('load', () => { $('photo').hidden = false; });
 $('edit').addEventListener('click', openSetup);
 $('edit-list').addEventListener('click', openSetup);
 $('next').addEventListener('click', openScan);
+// Reopening the app lands on the home screen: always from the camera, and from a result
+// once it is stale. A quick switch away and back keeps the result on screen.
+const STALE_RESULT_MS = 2 * 60 * 1000;
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if ($('scan').hidden) return;
-  if (document.hidden) stopCamera(); else openScan();
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    if (!$('scan').hidden) openSetup();
+  } else if (!$('result').hidden && Date.now() - hiddenAt > STALE_RESULT_MS) openSetup();
 });
 
 openSetup(); // home screen: saved picks are already selected, the camera starts on request

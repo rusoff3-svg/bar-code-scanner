@@ -13,6 +13,7 @@ Phone web app: choose the foods you avoid, scan a barcode, get a full-screen ans
     npm test
 
 - No build step; any static host works
+- When `app.js`, `rules.js` or `styles.css` changes, raise the `?v=` number in `index.html` and `app.js` so phones load the new files
 - Phones only allow camera use over **https**, so host it on an https site to use it on a phone
 
 ## How it works
