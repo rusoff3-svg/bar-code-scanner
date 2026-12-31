@@ -36,9 +36,9 @@ function show(screen, colour = '') {
 }
 
 // ---------- Setup ----------
-for (const f of FOODS) {
-  $('foods').append(el('label', {}, el('input', { type: 'checkbox', name: 'food', value: f.id }), el('span', { textContent: f.label })));
-}
+const bubble = (name, value, label) => el('label', {},
+  el('input', { type: 'checkbox', name, value }), el('span', { textContent: label }));
+for (const f of FOODS) $('foods').append(bubble('food', f.id, f.label));
 for (const l of LEVELS) {
   $('levels').append(el('label', {}, l.label, el('select', { id: `level-${l.id}` },
     new Option('Don’t check', ''),
@@ -46,20 +46,47 @@ for (const l of LEVELS) {
     new Option(`Avoid over ${l.strict.food}%`, 'strict'))));
 }
 
+// Turns typed ingredients into selected bubbles, ahead of the built-in ones.
+function addCustom(words) {
+  for (const word of words.map((w) => w.trim()).filter(Boolean)) {
+    const same = [...document.querySelectorAll('#foods label')]
+      .find((l) => l.textContent.toLowerCase() === word.toLowerCase());
+    const chip = same ?? bubble('custom', word, word);
+    if (!same) $('foods').prepend(chip);
+    chip.querySelector('input').checked = true;
+  }
+}
+
+function addTyped() {
+  addCustom($('custom').value.split(','));
+  $('custom').value = '';
+  $('setup-error').textContent = '';
+}
+
+$('add').addEventListener('click', addTyped);
+$('custom').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  addTyped();
+});
+
 function openSetup() {
   stopCamera();
   for (const box of document.querySelectorAll('[name=food]')) box.checked = settings.foods.includes(box.value);
   for (const l of LEVELS) $(`level-${l.id}`).value = settings[l.id];
-  $('custom').value = settings.custom.join(', ');
+  for (const box of document.querySelectorAll('[name=custom]')) box.parentElement.remove();
+  addCustom([...settings.custom].reverse());
+  $('custom').value = '';
   $('setup-error').textContent = '';
   show('setup');
 }
 
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
+  addTyped(); // include anything typed but not yet added
   settings = {
     foods: [...document.querySelectorAll('[name=food]:checked')].map((b) => b.value),
-    custom: $('custom').value.split(',').map((s) => s.trim()).filter(Boolean),
+    custom: [...document.querySelectorAll('[name=custom]:checked')].map((b) => b.value),
     ...Object.fromEntries(LEVELS.map((l) => [l.id, $(`level-${l.id}`).value])),
   };
   if (!chosenLabels().length) {
