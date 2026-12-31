@@ -1,9 +1,9 @@
-import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=5';
+import { FOODS, LEVELS, evaluate, foodFor, productCodes } from './rules.js?v=6';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
 const FIELDS = ['code', 'image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en',
-  'ingredients_tags', 'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
+  'ingredients_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'categories_tags', 'nutriments'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 const HISTORY_KEY = 'scan-history';
 const HISTORY_MAX = 100;

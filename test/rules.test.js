@@ -92,11 +92,27 @@ test('sulfites cover sulfur, both spellings and E numbers', () => {
   assert.equal(foodFor('palm oil'), undefined);
 });
 test('a red always names what triggered it', () => {
-  const p = en('oats, milk', { traces_tags: ['en:nuts'], nutriments: { salt_100g: 2 } });
+  const p = en('barley, milk', { traces_tags: ['en:nuts'], nutriments: { salt_100g: 2 } });
   const r = evaluate(p, { foods: ['gluten', 'dairy', 'nuts'], salt: 'high' });
   assert.deepEqual(r.headline, ['Gluten and Dairy found', 'May contain Tree nuts', 'Salt over your limit']);
   assert.deepEqual(r.ingredients.map((i) => i[0].why), [['Gluten'], ['Dairy']]);
   const tagged = evaluate(en('flour blend', { allergens_tags: ['en:gluten'] }), { foods: ['gluten'] });
   assert.deepEqual([tagged.headline, tagged.notes], [['Gluten found'], ['Gluten: on this product’s allergen list']]);
   assert.deepEqual(evaluate(en('corn'), { foods: ['gluten'] }).headline, []);
+});
+test('oats are their own choice, separate from gluten', () => {
+  const plain = en('whole grain oats, sugar');
+  assert.equal(verdict(plain, 'oats'), 'nogo');
+  assert.deepEqual(evaluate(plain, { foods: ['gluten', 'oats'] }).headline, ['Oats found']);
+  const green = evaluate(plain, { foods: ['gluten'] });
+  assert.deepEqual([green.verdict, green.notes], ['go', ['Has oats. Look for “gluten-free” on the package.']]);
+  assert.deepEqual(evaluate({ ...plain, labels_tags: ['en:no-gluten'] }, { foods: ['gluten'] }).notes, []);
+  assert.deepEqual(evaluate(plain, { foods: ['dairy'] }).notes, []);
+  // declared gluten: never green, and red as soon as anything but oats could explain it
+  assert.equal(verdict({ ...plain, allergens_tags: ['en:gluten'] }, 'gluten'), 'unknown');
+  assert.equal(verdict({ ...plain, traces_tags: ['en:gluten'] }, 'gluten'), 'nogo');
+  assert.equal(verdict({ ...plain, allergens_tags: ['en:gluten', 'en:wheat'] }, 'gluten'), 'nogo');
+  assert.equal(verdict(en('oats, barley malt'), 'gluten'), 'nogo');
+  assert.equal(verdict(en('flour blend', { allergens_tags: ['en:gluten'] }), 'gluten'), 'nogo');
+  assert.equal(foodFor('oatmeal').id, 'oats');
 });

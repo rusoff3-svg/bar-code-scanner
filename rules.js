@@ -7,11 +7,15 @@
 export const FOODS = [
   {
     id: 'gluten', label: 'Gluten',
-    tags: ['en:gluten', 'en:wheat', 'en:barley', 'en:rye', 'en:oats', 'en:oat', 'en:spelt'],
+    tags: ['en:gluten', 'en:wheat', 'en:barley', 'en:rye', 'en:spelt'],
     words: ['gluten', 'wheat', 'wholewheat', 'barley', 'rye', 'malt', 'malted', 'spelt', 'semolina', 'durum',
       'farro', 'kamut', 'einkorn', 'emmer', 'triticale', 'couscous', 'bulgur', 'seitan', 'graham flour',
-      'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast", 'oat', 'oatmeal'],
+      'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast"],
     except: ['gluten[- ]free', 'wheat[- ]free'],
+  },
+  {
+    id: 'oats', label: 'Oats', tags: ['en:oats', 'en:oat'], aliases: ['oat', 'oatmeal'],
+    words: ['oat', 'oatmeal'], except: ['oat[- ]free'],
   },
   {
     id: 'dairy', label: 'Dairy',
@@ -82,8 +86,8 @@ export const FOODS = [
   },
 ];
 
-// Three even columns on screen, so the order here is the reading order.
-const ORDER = ['gluten', 'dairy', 'eggs', 'peanuts', 'nuts', 'sesame', 'soy', 'fish', 'shellfish', 'meat', 'pork', 'sulfites'];
+// The order here is the reading order on screen.
+const ORDER = ['gluten', 'oats', 'dairy', 'eggs', 'peanuts', 'nuts', 'sesame', 'soy', 'fish', 'shellfish', 'meat', 'pork', 'sulfites'];
 FOODS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 
 /** The built-in food a typed word stands for, if any. */
@@ -189,12 +193,13 @@ function nutrient(product, id) {
  * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
  *             ingredients: { text, hit, why }[][], notes: string[], headline: string[] }
  * `headline` names what triggered a red, such as "Gluten found".
- * `notes` are the `avoid` reasons that no highlighted ingredient shows.
+ * `notes` are the `avoid` reasons that no highlighted ingredient shows, plus any advice.
  */
 export function evaluate(product, settings) {
   const avoid = [];
   const found = { yes: [], traces: [], limits: [] };
   const unknown = [];
+  const advice = [];
   const texts = [product.ingredients_text_en, product.ingredients_text].map((t) => clean(t ?? '')).filter(Boolean);
   const hits = texts.map(() => []);
   const listed = []; // { reason, inTexts } for reasons that come from ingredient words
@@ -205,11 +210,15 @@ export function evaluate(product, settings) {
   const ingredientTags = product.ingredients_tags ?? [];
   const missing = texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file';
 
+  // Oats are often tagged as gluten just for being oats, and often have traces of it unless labeled gluten-free.
+  const oats = FOODS.find((f) => f.id === 'oats');
+  const hasOats = texts.some((t) => findMatches(t, oats.words, oats.except).length);
+
   const checks = [
     ...FOODS.filter((f) => settings.foods?.includes(f.id)),
     ...(settings.custom ?? []).map((w) => ({ label: w, tags: [], words: [w.toLowerCase()], except: [] })),
   ];
-  for (const { label, tags, words, except } of checks) {
+  for (const { id, label, tags, words, except } of checks) {
     const matched = new Set();
     const inTexts = new Set();
     texts.forEach((t, i) => {
@@ -224,6 +233,13 @@ export function evaluate(product, settings) {
       avoid.push(reason);
       found.yes.push(label);
       listed.push({ reason, inTexts });
+    } else if (id === 'gluten' && readable && hasOats
+      && !tags.some((t) => ingredientTags.includes(t) || traces.includes(t) || (t !== 'en:gluten' && allergens.includes(t)))) {
+      // Oats are the only visible source: never red for that alone, and never green if gluten is declared.
+      if (allergens.includes('en:gluten')) unknown.push(`${label}: listed as an allergen, maybe only for the oats`);
+      else if (!settings.foods.includes('oats') && !product.labels_tags?.includes('en:no-gluten')) {
+        advice.push('Has oats. Look for “gluten-free” on the package.');
+      }
     } else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) {
       avoid.push(`${label}: on this product’s allergen list`);
       found.yes.push(label);
@@ -255,7 +271,7 @@ export function evaluate(product, settings) {
   const shown = [hits.findIndex((h) => h.length), texts.findIndex(looksEnglish), 0].find((i) => i >= 0);
   const ingredients = texts.length ? splitIngredients(texts[shown], hits[shown]) : [];
   const highlighted = new Set(listed.filter((l) => !l.inTexts || l.inTexts.has(shown)).map((l) => l.reason));
-  const notes = avoid.filter((r) => !highlighted.has(r));
+  const notes = [...avoid.filter((r) => !highlighted.has(r)), ...advice];
   const names = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
   const headline = [
     found.yes.length && `${names(found.yes)} found`,
