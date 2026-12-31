@@ -16,7 +16,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png?v=2">
   <link rel="apple-touch-icon" href="icons/icon-192.png?v=2">
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body>
   <main id="setup" hidden>
@@ -80,28 +80,7 @@
         <button id="label-again" type="button" class="card plain">Take photo</button>
         <button id="label-check" class="primary">Check</button>
       </div>
-      <p class="footer">English labels only. Photos stay on this phone unless you choose to add the item to the public database.</p>
-    </form>
-  </main>
-
-  <main id="share" hidden>
-    <header><h1>Add for everyone</h1><button id="share-back" type="button" class="plain">Cancel</button></header>
-    <p class="note">This goes in Open Food Facts, a free public food database. Anyone can see it, reuse it and edit it, under your Open Food Facts username.</p>
-    <form id="share-form">
-      <section class="card about">
-        <p id="share-code"></p>
-        <input id="share-name" type="text" placeholder="Product name" aria-label="Product name" autocomplete="off">
-        <p id="share-text"></p>
-        <p id="share-photos"></p>
-      </section>
-      <label class="card sure"><input id="share-sure" type="checkbox" required> <span>The words match the package</span></label>
-      <section class="card login">
-        <input id="share-user" type="text" placeholder="Open Food Facts username" aria-label="Open Food Facts username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-        <input id="share-pass" type="password" placeholder="Password" aria-label="Open Food Facts password" autocomplete="current-password" required>
-      </section>
-      <p id="share-status" role="status"></p>
-      <button id="share-send" class="primary">Add</button>
-      <p class="footer">No account? <a href="https://world.openfoodfacts.org/cgi/user.pl" target="_blank" rel="noopener">Create one free</a>. Kiki’s doesn’t save your password. Your food list and history are never sent.</p>
+      <p class="footer">English labels only. Photos stay on this phone.</p>
     </form>
   </main>
 
@@ -119,7 +98,6 @@
       <p id="headline"></p>
       <ul id="reasons"></ul>
       <button id="read-label" type="button" hidden>Scan the ingredient list</button>
-      <button id="share-open" type="button" hidden>Add for everyone</button>
     </div>
     <section class="card product">
       <div>
@@ -152,6 +130,6 @@
   </nav>
 
   <script src="vendor/barcode-detector.js"></script>
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>
