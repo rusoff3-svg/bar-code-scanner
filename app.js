@@ -42,8 +42,8 @@ for (const f of FOODS) {
 for (const l of LEVELS) {
   $('levels').append(el('label', {}, l.label, el('select', { id: `level-${l.id}` },
     new Option('Don’t check', ''),
-    new Option(`Avoid high (over ${l.high.food}%)`, 'high'),
-    new Option(`Low only (to ${l.strict.food}%)`, 'strict'))));
+    new Option(`Avoid over ${l.high.food}%`, 'high'),
+    new Option(`Avoid over ${l.strict.food}%`, 'strict'))));
 }
 
 function openSetup() {
