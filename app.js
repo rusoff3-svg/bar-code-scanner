@@ -1,7 +1,7 @@
 import { FOODS, LEVELS, evaluate, productCodes } from './rules.js';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
-const FIELDS = ['product_name', 'brands', 'lang', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
+const FIELDS = ['product_name', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
   'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 

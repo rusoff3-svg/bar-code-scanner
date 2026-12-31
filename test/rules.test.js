@@ -35,7 +35,7 @@ test('missing or unreadable data is never green', () => {
   assert.equal(evaluate(en('corn'), { foods: [] }).verdict, 'unknown');
 });
 test('salt and sugar limits', () => {
-  const p = (nutriments, extra) => en('x', { nutriments, ...extra });
+  const p = (nutriments, extra) => en('corn', { nutriments, ...extra });
   assert.equal(evaluate(p({ salt_100g: 1.6 }), { salt: 'high' }).verdict, 'nogo');
   assert.equal(evaluate(p({ salt_100g: 1 }), { salt: 'high' }).verdict, 'go');
   assert.equal(evaluate(p({ salt_100g: 1 }), { salt: 'strict' }).verdict, 'nogo');
@@ -54,4 +54,12 @@ test('barcodes', () => {
   assert.equal(expandUpcE('04252614'), '042100005264');
   assert.deepEqual(productCodes('04252614', 'upc_e'), ['042100005264']);
   assert.deepEqual(productCodes('abc'), []);
+});
+test('text in another language is never green, even if labelled English', () => {
+  for (const text of ['Agua carbonatada, azúcar, colorante (E-150d), aromas naturales',
+    'Leche entera, sal', 'Farine de blé, sucre, sel', 'Mleko, sól', 'Vetemjöl, salt', 'xyzzy']) {
+    assert.equal(verdict(en(text), 'gluten', 'dairy'), 'unknown', text);
+  }
+  assert.equal(verdict({ lang: 'la', ingredients_text: 'Corn starch, sugar, salt' }, 'gluten'), 'go');
+  assert.equal(verdict(en('water'), 'gluten'), 'go');
 });

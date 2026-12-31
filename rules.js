@@ -91,6 +91,34 @@ function findWord(text, words, except = []) {
   return t.match(re)?.[0] ?? null;
 }
 
+// The database's language field is often wrong, so the text itself has to look English.
+// Words spelled the same in other languages (salt, water, natural...) are neutral, not proof.
+const set = (s) => new Set(s.trim().split(/\s+/));
+const NEUTRAL = set('salt water natural chocolate vanilla butter malt palm soda gluten and');
+const ENGLISH = set(`sugar corn oil flour starch syrup acid flavor flavors flavour flavours flavoring flavouring
+  color colour colors colours yeast rice beans bean oats oat wheat milk egg eggs juice powder spices spice seed seeds
+  onion garlic pepper vinegar tomato tomatoes potato potatoes apple apples sunflower soybean canola rapeseed coconut
+  contains less than with from organic whole grain enriched modified concentrate extract baking gum raising
+  preservative preservatives sweetener sweeteners emulsifier emulsifiers stabilizer antioxidant carbonated filtered
+  cocoa honey peanuts peanut almonds almond cashews walnuts pecans hazelnuts nuts peas pea chickpeas lentils carrots
+  carrot spinach mushrooms cabbage cucumbers strawberries blueberries raisins dates oranges lemon lime ginger
+  cinnamon chicken beef pork turkey fish cheese cream dried roasted vegetable vegetables fruit leaves tea coffee`);
+const FOREIGN = set(`de del la las el los y con sin sal agua azúcar azucar aceite harina trigo leche huevo huevos maíz
+  du des le les et avec sans sel eau sucre huile farine blé lait oeuf oeufs œuf œufs poudre
+  und mit ohne salz wasser zucker öl mehl weizen weizenmehl milch ei eier pulver aus
+  di e con senza sale acqua zucchero olio farina frumento latte uova
+  en van met zout suiker olie tarwe tarwebloem melk eieren
+  da do dos das com sem água açúcar óleo farinha leite ovos
+  och med socker vatten olja vetemjöl mjölk ägg og sukker vann hvetemel mælk melk æg i z cukier sól woda mleko`);
+
+export function looksEnglish(text) {
+  const words = text?.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const english = words.filter((w) => ENGLISH.has(w)).length;
+  const foreign = words.filter((w) => FOREIGN.has(w)).length;
+  if (!words.length) return false;
+  return english > foreign || words.every((w) => NEUTRAL.has(w));
+}
+
 const number = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 function nutrient(product, id) {
@@ -109,12 +137,11 @@ export function evaluate(product, settings) {
   const unknown = [];
   const texts = [product.ingredients_text_en, product.ingredients_text].filter((t) => t && t.trim());
   // Word lists are English, so "nothing found" only means something for English text.
-  const readable = Boolean(product.ingredients_text_en?.trim()
-    || (product.lang === 'en' && product.ingredients_text?.trim()));
+  const readable = texts.some(looksEnglish);
   const allergens = product.allergens_tags ?? [];
   const traces = product.traces_tags ?? [];
   const ingredients = product.ingredients_tags ?? [];
-  const missing = texts.length ? 'ingredients are not in English' : 'no ingredient list on file';
+  const missing = texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file';
 
   const checks = [
     ...FOODS.filter((f) => settings.foods?.includes(f.id)),
