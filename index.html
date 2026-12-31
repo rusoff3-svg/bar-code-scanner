@@ -15,7 +15,7 @@
 </head>
 <body>
   <main id="setup" hidden>
-    <h1>My Foods to Avoid</h1>
+    <h1>Foods I avoid</h1>
     <form id="form">
       <section>
         <h2>Tap to avoid</h2>
@@ -38,7 +38,7 @@
         For a serious allergy or celiac disease, always read the package.</p>
       <div class="bar">
         <p id="setup-error" class="error" role="alert"></p>
-        <button class="primary">Save and Scan</button>
+        <button class="primary">Save and scan</button>
       </div>
     </form>
   </main>
@@ -60,16 +60,30 @@
     <div class="answer">
       <svg id="icon" viewBox="0 0 100 100" aria-hidden="true"><path/></svg>
       <h1 id="verdict" class="sr-only" tabindex="-1"></h1>
+      <ul id="reasons"></ul>
     </div>
-    <img id="photo" alt="" hidden>
-    <p id="product"></p>
-    <ul id="reasons"></ul>
-    <section id="ingredients">
-      <h2>Ingredients</h2>
-      <ul id="ingredient-list" class="card"></ul>
+    <section class="card peach">
+      <div>
+        <h2 id="product"></h2>
+        <p id="brand"></p>
+        <p id="barcode"></p>
+      </div>
+      <img id="photo" alt="" hidden>
     </section>
-    <p id="footnote"></p>
-    <div class="bar"><button id="next" type="button" class="primary">Scan Next Item</button></div>
+    <section id="ingredients" class="card">
+      <h2>Ingredients</h2>
+      <ul id="ingredient-list"></ul>
+    </section>
+    <section id="nutrition" class="card mint">
+      <h3>Nutrition per 100 g</h3>
+      <p id="kcal"></p>
+      <dl id="nutrients"></dl>
+    </section>
+    <p id="footnote" class="footer"></p>
+    <div class="bar row">
+      <button id="next" type="button" class="primary">Scan another</button>
+      <button id="edit-list" type="button" class="secondary">My list</button>
+    </div>
   </main>
 
   <script src="vendor/barcode-detector.js"></script>

@@ -1,7 +1,7 @@
 import { FOODS, LEVELS, evaluate, productCodes } from './rules.js';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
-const FIELDS = ['image_front_url', 'product_name', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
+const FIELDS = ['image_front_url', 'product_name', 'quantity', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
   'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 
@@ -182,20 +182,28 @@ async function check(codes) {
   try {
     product = await lookup(codes);
   } catch {
-    if (mine === session) showResult('unknown', `Barcode ${codes[0]}`, ['Couldn’t reach the food database. Check your connection and try again.']);
+    if (mine === session) {
+      showResult({ verdict: 'unknown', code: codes[0], title: 'Couldn’t check this item',
+        reasons: ['Couldn’t reach the food database. Check your connection and try again.'] });
+    }
     return;
   }
   if (mine !== session) return;
   if (!product) {
-    showResult('unknown', `Barcode ${codes[0]}`, ['This product isn’t in the database.']);
+    showResult({ verdict: 'unknown', code: codes[0], title: 'Product not found', reasons: ['This product isn’t in the database.'] });
     return;
   }
   const { verdict, unknown, ingredients, notes } = evaluate(product, settings);
-  const title = product.product_name?.trim() ?? '';
-  const brand = product.brands?.split(',')[0].trim() ?? '';
-  const repeated = title.toLowerCase().includes(brand.toLowerCase());
-  const name = [repeated ? '' : brand, title].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
-  showResult(verdict, name, verdict === 'unknown' ? grouped(unknown) : notes, product.image_front_url, ingredients);
+  showResult({
+    verdict,
+    code: codes[0],
+    title: product.product_name?.trim() || 'Unnamed product',
+    brand: [product.brands?.split(',')[0].trim(), product.quantity?.trim().replace(/\s+[e℮]$/, '')].filter(Boolean).join(' · '),
+    reasons: verdict === 'unknown' ? grouped(unknown) : notes,
+    photo: product.image_front_url,
+    ingredients,
+    nutriments: product.nutriments,
+  });
 }
 
 // "Gluten: no list", "Dairy: no list" -> "Gluten, Dairy: no list"
@@ -215,17 +223,36 @@ const SCREENS = {
   unknown: ['M33 34 C33 12 69 12 69 35 C69 50 50 50 50 65 M50 83 V83.1', 'Check the label', 'Not enough information. Read the package.'],
 };
 
-function showResult(verdict, name, reasons, photo = '', ingredients = []) {
-  const [icon, title, note] = SCREENS[verdict];
+const NUTRIENTS = [['Sugar', 'sugars_100g'], ['Salt', 'salt_100g'], ['Fat', 'fat_100g']];
+
+function showNutrition(nutriments = {}) {
+  const amount = (key) => {
+    const v = nutriments[key];
+    return v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+  };
+  const kcal = amount('energy-kcal_100g');
+  $('kcal').hidden = kcal === null;
+  $('kcal').textContent = `${Math.round(kcal)} kcal`;
+  $('nutrients').replaceChildren(...NUTRIENTS.map(([label, key]) => el('div', {}, el('dt', { textContent: label }),
+    el('dd', { textContent: amount(key) === null ? '–' : `${+amount(key).toFixed(1)} g` }))));
+  $('nutrition').hidden = kcal === null && NUTRIENTS.every(([, key]) => amount(key) === null);
+}
+
+function showResult({ verdict, code, title, brand = '', reasons, photo = '', ingredients = [], nutriments }) {
+  const [icon, spoken, note] = SCREENS[verdict];
   $('icon').firstElementChild.setAttribute('d', icon);
-  $('verdict').textContent = title;
-  $('product').textContent = name;
+  $('verdict').textContent = spoken;
+  $('product').textContent = title;
+  $('brand').textContent = brand;
+  $('brand').hidden = !brand;
+  $('barcode').textContent = `Barcode · ${code}`;
+  showNutrition(nutriments);
   $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
   $('photo').hidden = true; // shown once loaded, so a slow or missing photo never delays the answer
   $('photo').removeAttribute('src');
-  $('photo').alt = `Photo of ${name}`;
+  $('photo').alt = `Photo of ${title}`;
   if (photo?.startsWith('https://')) $('photo').src = photo;
   $('ingredients').hidden = !ingredients.length;
   $('ingredient-list').replaceChildren(...ingredients.map((pieces) => el('li',
@@ -238,6 +265,7 @@ function showResult(verdict, name, reasons, photo = '', ingredients = []) {
 
 $('photo').addEventListener('load', () => { $('photo').hidden = false; });
 $('edit').addEventListener('click', openSetup);
+$('edit-list').addEventListener('click', openSetup);
 $('next').addEventListener('click', openScan);
 document.addEventListener('visibilitychange', () => {
   if ($('scan').hidden) return;
