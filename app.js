@@ -1,4 +1,4 @@
-import { DIETS, FOODS, LEVELS, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=9';
+import { DIETS, FOODS, LEVELS, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=10';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';

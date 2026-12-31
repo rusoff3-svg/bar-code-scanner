@@ -1,4 +1,4 @@
-# bar-code-scanner
+# Kiki's
 
 Phone web app: choose the foods you avoid, scan a barcode, get a full-screen answer.
 
