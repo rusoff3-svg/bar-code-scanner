@@ -190,3 +190,8 @@ test('doubtful words from a photo', () => {
   assert.deepEqual(doubtful('sugar, whzx, salt', [['sugar,', 95], ['whzx,', 20], ['salt', 90], ['Warnings', 5]]), { words: ['whzx,'], share: 1 / 3 });
   assert.equal(doubtful('sugar', []).share, 1);
 });
+test('misread short food words are not missed', () => {
+  assert.deepEqual(misread('trace amounts of egy', ['egg']), ['egy', 'egg']);
+  assert.deepEqual(misread('eqgs, salt', ['egg']), ['eqgs', 'egg']);
+  assert.equal(misread('rye flour, sardines, for the oil, 10g', ['roe', 'cod', 'egg', 'sardine', 'soy']), null);
+});

@@ -309,7 +309,14 @@ export function doubtful(text, read) {
 }
 
 // Real words one letter away from a food word, so not a sign of misreading.
-const LOOKALIKES = set('batter bitter better butler muscle bases basis basic beans creamy cheesy buttery nutty salty wheats lambs hams');
+const LOOKALIKES = set(`batter bitter better butler muscle bases basis basic beans creamy cheesy buttery nutty salty wheats lambs hams
+  lactase lactone casei bream salted daily cows pods grill tamarin lever allow oliver`);
+const SHORT = set(`rye roe cow cob and the for may not per oil gum red raw dry low fat hot old new all any are can has one two non net use tea bay fig pea
+  yam sea day ice box bag cup its our you was who out add set mix gmo usa inc llc com www mct msg bha bht dha epa fos ltd est etc via way say
+  jam but cut eat oak eye dye try boy son sow age ago air art bad bar bee big bit buy car corn dip due end far few fit fry get got gel had her
+  him his hop how key kid kit lab lay led let lid lot man men met mix mud nib now odd off own pan pat pie pin pop pot put ran ray rub run sat
+  see she shy sip sit six sky sun tab tag tan tap ten tin tip too top tub van war wax wet why win yes yet zip apo org gal lbs mcg avg var ref
+  uht pdo aoc fda bio nat vit pre pro sub dextrin que con sin sel sal los las del des les una`);
 const oneApart = (a, b) => {
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
@@ -321,8 +328,15 @@ const FIXES = [[/[1|!]/g, 'l'], [/[1|!]/g, 'i'], [/rn/g, 'm'], [/vv/g, 'w'], [/i
 /** A word in photo text that is probably a misread `words` entry, as [seen, meant]. */
 export function misread(text, words) {
   const targets = words.filter((w) => /^\p{L}{4,}$/u.test(w));
-  for (const seen of text.toLowerCase().match(/[\p{L}\d|!]{4,}/gu) ?? []) {
-    if (/^[\d|!]+$/.test(seen) || targets.includes(seen.replace(/e?s$/, '')) || ENGLISH.has(seen) || LOOKALIKES.has(seen)) continue;
+  const short = words.filter((w) => /^\p{L}{3}$/u.test(w)); // egg, soy, oat, nut, cod...
+  for (const seen of text.toLowerCase().match(/[\p{L}\d|!]{3,}/gu) ?? []) {
+    const stem = seen.length === 4 && seen.endsWith('s') ? seen.slice(0, 3) : seen;
+    if (stem.length === 3 && /\p{L}/u.test(stem) && !/^\d+(?:g|m|k|l|b|t)?/.test(stem) && !short.includes(stem) && !SHORT.has(stem) && !ENGLISH.has(seen)) {
+      const near = short.find((w) => [...w].filter((c, i) => c !== stem[i]).length === 1);
+      if (near) return [seen, near];
+    }
+    if (seen.length < 4) continue;
+    if (/^[\d|!]+$/.test(seen) || [/s$/, /es$/].some((end) => targets.includes(seen.replace(end, ''))) || ENGLISH.has(seen) || LOOKALIKES.has(seen)) continue;
     const plain = seen.replace(/0/g, 'o').replace(/5/g, 's').replace(/8/g, 'b').replace(/6/g, 'g');
     const readings = [plain, ...FIXES.map(([from, to]) => plain.replace(from, to))];
     const meant = targets.find((w) => readings.some((r) => r === w || r === `${w}s`))

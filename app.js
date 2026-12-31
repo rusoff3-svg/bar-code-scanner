@@ -1,4 +1,5 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=15';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=16';
+import { straighten, tidyLines } from './photo.js?v=16';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -43,6 +44,8 @@ function show(screen, colour = '', tab = screen) {
     else $(`tab-${id}`).removeAttribute('aria-current');
   }
   document.body.className = colour;
+  for (const c of ['go', 'nogo', 'unknown']) document.documentElement.classList.toggle(c, c === colour);
+  if (screen !== 'label') closeReader();
   scrollTo(0, 0);
 }
 
@@ -347,12 +350,15 @@ function openLabel(item) {
   const named = item.product && !isOwn(item.product) && item.product.product_name;
   $('label-name').value = named ? '' : ownName(item.product);
   $('label-name').hidden = Boolean(named);
-  $('label-photo').hidden = true;
+  $('label-frame').hidden = true;
+  setBoxing(false);
   if (before) readText = { text: before.ingredients_text_en, clear: before.scanned.clear, other: before.scanned.other };
   $('label-status').textContent = before ? 'Fix the words below, or take a new photo.' : 'Fill the photo with the ingredient list, in good light. Or type it below.';
   $('label-check').disabled = false;
   show('label', '', 'scan');
   $('label-file').value = '';
+  const kept = before && photos.get(item.code)?.ingredients;
+  if (kept) showLabelPhoto(kept).catch(() => { $('label-frame').hidden = true; });
   if (!before) $('label-file').click();
 }
 
@@ -365,55 +371,155 @@ function loadScript(src) {
   });
 }
 
-async function readPhoto(file) {
-  stopCamera();
+let reader = null; // promise of the text reader, kept while the label screen is open
+function closeReader() {
+  reader?.then((worker) => worker.terminate(), () => {});
+  reader = null;
+}
+
+async function openReader() {
+  if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
+  const loading = window.Tesseract.createWorker('eng', 1, {
+    workerPath: `${TESSERACT}worker.min.js`,
+    corePath: `${TESSERACT}tesseract-core-simd-lstm.wasm.js`,
+    langPath: TESSERACT.slice(0, -1),
+    workerBlobURL: false,
+    logger: (m) => { if (m.status === 'recognizing text' && !$('label').hidden) $('label-status').textContent = `Reading… ${Math.round(m.progress * 100)}%`; },
+  });
+  // On a weak signal the first download (about 7 MB) can stall without an error.
+  return Promise.race([loading, new Promise((_, fail) => { setTimeout(() => fail(new Error('reader timed out')), LOAD_MS); })])
+    .catch((err) => { loading.then((w) => w.terminate(), () => {}); throw err; });
+}
+
+const linesOf = (data) => (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).map((l) => l.words.map((w) => [w.text, w.confidence]));
+
+async function readWhole(worker, img) {
+  await worker.setParameters({ tessedit_pageseg_mode: '3' });
+  const { data } = await worker.recognize(shrink(img, 2000), { rotateAuto: true }, { text: true, blocks: true });
+  const text = cleanLabel(data.text);
+  const unsure = doubtful(text, linesOf(data).flat());
+  return { text, unsure, clear: data.confidence >= CLEAR && unsure.share <= MAX_DOUBTFUL, other: DRUG_LABEL.test(data.text) };
+}
+
+// Reads the straightened part twice, cleaned up and as it is, and keeps the surer reading.
+async function readBox(worker, img, box) {
+  await worker.setParameters({ tessedit_pageseg_mode: '6' });
+  const results = [];
+  for (const canvas of straighten(img, box)) {
+    const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+    const lines = tidyLines(linesOf(data));
+    const raw = lines.map((line) => line.map(([word]) => word).join(' ')).join('\n');
+    const text = cleanLabel(raw);
+    const unsure = doubtful(text, lines.flat());
+    results.push({ text, unsure, clear: unsure.share <= MAX_DOUBTFUL, other: DRUG_LABEL.test(raw) });
+  }
+  return results.sort((a, b) => a.unsure.share - b.unsure.share)[0];
+}
+
+async function readLabel(box) {
   const mine = session;
   const status = (text) => { if (mine === session) $('label-status').textContent = text; };
-  let worker;
+  const img = $('label-photo');
   $('label-check').disabled = true;
+  setBoxing(false);
   try {
-    status('Getting ready… The first time can take a minute.');
-    URL.revokeObjectURL(photoUrl);
-    photoUrl = URL.createObjectURL(file);
-    const img = $('label-photo');
-    img.src = photoUrl;
-    img.hidden = false;
-    await img.decode();
-    const canvas = shrink(img, 2000);
-    thumb = thumbnail(img);
-    labelFile = file;
-    if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
-    const loading = window.Tesseract.createWorker('eng', 1, {
-      workerPath: `${TESSERACT}worker.min.js`,
-      corePath: `${TESSERACT}tesseract-core-simd-lstm.wasm.js`,
-      langPath: TESSERACT.slice(0, -1),
-      workerBlobURL: false,
-      logger: (m) => { if (m.status === 'recognizing text') status(`Reading… ${Math.round(m.progress * 100)}%`); },
-    });
-    // On a weak signal the first download (about 7 MB) can stall without an error.
-    worker = await Promise.race([loading, new Promise((_, fail) => { setTimeout(() => fail(new Error('reader timed out')), LOAD_MS); })])
-      .catch((err) => { loading.then((w) => w.terminate(), () => {}); throw err; });
+    status(reader ? 'Reading…' : 'Getting ready… The first time can take a minute.');
+    reader ??= openReader();
+    const worker = await reader;
     if (mine !== session) return;
-    const { data } = await worker.recognize(canvas, { rotateAuto: true }, { text: true, blocks: true });
+    const result = box ? await readBox(worker, img, box) : await readWhole(worker, img);
     if (mine !== session) return;
-    const read = (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).flatMap((l) => l.words)
-      .map((w) => [w.text, w.confidence]);
-    const text = cleanLabel(data.text);
-    const unsure = doubtful(text, read);
-    readText = { text, clear: data.confidence >= CLEAR && unsure.share <= MAX_DOUBTFUL, other: DRUG_LABEL.test(data.text) };
-    $('label-text').value = readText.text;
-    status(!readText.text ? 'No words found. Try again, closer and in better light.'
-      : readText.clear && unsure.words.length ? `Compare this with the package. Not sure about: ${unsure.words.slice(0, 4).join(', ')}`
-      : readText.clear ? 'Compare this with the package and fix any mistakes.'
-        : 'Hard to read. Take it again, closer and in better light, or fix the words below.');
+    readText = result;
+    $('label-text').value = result.text;
+    if (!result.clear && !box) {
+      setBoxing(true);
+      return;
+    }
+    const { words } = result.unsure;
+    status(!result.text ? 'No words found. Draw the box again, or take a closer photo.'
+      : !result.clear ? 'Still hard to read. Draw the box again, take a closer photo, or fix the words below.'
+        : words.length ? `Compare this with the package. Not sure about: ${words.slice(0, 4).join(', ')}`
+          : 'Compare this with the package and fix any mistakes.');
   } catch (err) {
     console.error(err);
+    closeReader();
     status('Couldn’t read the photo. Check your connection and try again, or type the ingredients below.');
   } finally {
-    worker?.terminate();
     if (mine === session) $('label-check').disabled = false;
   }
 }
+
+async function showLabelPhoto(file) {
+  URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(file);
+  const img = $('label-photo');
+  img.src = photoUrl;
+  $('label-frame').hidden = false;
+  await img.decode();
+  thumb = thumbnail(img);
+  labelFile = file;
+}
+
+async function readPhoto(file) {
+  stopCamera();
+  setBoxing(false);
+  try {
+    await showLabelPhoto(file);
+  } catch (err) {
+    console.error(err);
+    $('label-frame').hidden = true;
+    $('label-status').textContent = 'Couldn’t open that photo. Try again, or type the ingredients below.';
+    return;
+  }
+  await readLabel();
+}
+
+// ---------- Drawing a box around the ingredients ----------
+function setBoxing(on) {
+  $('label-form').classList.toggle('boxing', on);
+  $('label-box').hidden = true;
+  $('label-draw').textContent = on ? 'Show the words' : 'Draw a box';
+  if (on) $('label-status').textContent = 'Draw a box around just the ingredients with your finger. Include any “Contains” line.';
+}
+
+let corner = null; // where the finger went down, as fractions of the photo
+const pointIn = (e) => {
+  const r = $('label-photo').getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map((v) => Math.min(1, Math.max(0, v)));
+};
+function boxTo(e) {
+  const [x, y] = pointIn(e);
+  return [Math.min(x, corner[0]), Math.min(y, corner[1]), Math.abs(x - corner[0]), Math.abs(y - corner[1])];
+}
+$('label-photo').addEventListener('pointerdown', (e) => {
+  if (!$('label-form').classList.contains('boxing')) return;
+  e.preventDefault();
+  corner = pointIn(e);
+  $('label-photo').setPointerCapture(e.pointerId);
+});
+$('label-photo').addEventListener('pointermove', (e) => {
+  if (!corner) return;
+  const [x, y, w, h] = boxTo(e).map((v) => `${v * 100}%`);
+  Object.assign($('label-box').style, { left: x, top: y, width: w, height: h });
+  $('label-box').hidden = false;
+});
+$('label-photo').addEventListener('pointercancel', () => { corner = null; $('label-box').hidden = true; });
+$('label-photo').addEventListener('pointerup', (e) => {
+  if (!corner) return;
+  const box = boxTo(e);
+  corner = null;
+  if (box[2] < 0.08 || box[3] < 0.02) {
+    $('label-box').hidden = true;
+    $('label-status').textContent = 'Drag from one corner of the ingredients to the opposite corner.';
+    return;
+  }
+  readLabel(box);
+});
+$('label-draw').addEventListener('click', () => {
+  const on = !$('label-form').classList.contains('boxing');
+  setBoxing(on);
+  if (!on) $('label-status').textContent = 'Fix the words below, or draw a box to read it again.';
+});
 
 $('label-file').addEventListener('change', ({ target: input }) => { if (input.files[0]) readPhoto(input.files[0]); });
 $('label-again').addEventListener('click', () => { $('label-file').value = ''; $('label-file').click(); });
@@ -785,14 +891,12 @@ $('tab-history').addEventListener('click', openHistory);
 addEventListener('resize', fitIngredients);
 
 // iPhone Home Screen apps can report a page shorter than the screen, leaving a strip under the tab bar.
-// The bar grows to cover it.
+// Nothing can be drawn there, but it takes the page's own background, so that gets the bar's colour.
 function fillScreen() {
   const typing = document.activeElement?.matches('input, textarea');
   if (!navigator.standalone || typing) return;
   const gap = innerHeight > innerWidth ? screen.height - innerHeight : 0;
-  const short = gap > 0 && gap <= 100;
-  document.documentElement.style.setProperty('--gap', `${short ? gap : 0}px`);
-  document.documentElement.classList.toggle('short', short);
+  document.documentElement.classList.toggle('short', gap > 0 && gap <= 100);
 }
 for (const type of ['resize', 'pageshow', 'focusout']) addEventListener(type, () => setTimeout(fillScreen, 50));
 document.addEventListener('visibilitychange', fillScreen);
