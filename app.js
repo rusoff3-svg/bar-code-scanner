@@ -1,5 +1,5 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=17';
-import { straighten, tidyLines } from './photo.js?v=17';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=18';
+import { straighten, tidyLines } from './photo.js?v=18';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -46,6 +46,7 @@ function show(screen, colour = '', tab = screen) {
   document.body.className = colour;
   for (const c of ['go', 'nogo', 'unknown']) document.documentElement.classList.toggle(c, c === colour);
   if (screen !== 'label') closeReader();
+  fillScreen();
   scrollTo(0, 0);
 }
 
@@ -205,6 +206,64 @@ async function lookup(codes) {
   return null;
 }
 
+// ---------- USDA branded foods ----------
+// The food database has no ingredients for about half of US products, so the USDA's list fills in. It is part of this
+// site, split by barcode into small pieces (see tools/build-usda.py), and works without a key or a limit.
+const USDA = new URL('usda/', document.baseURI).href;
+const USDA_VERSION = '2026-04';
+let usdaIndex = null;
+
+async function usdaFile(name) {
+  const res = await fetch(`${USDA}${name}?v=${USDA_VERSION}`, { signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`usda ${name} ${res.status}`);
+  return res;
+}
+
+// "ORGANIC HUMMUS, ORGANIC" -> "Organic Hummus"
+function tidyName(name) {
+  const parts = name.split(', ').filter((p, i, all) => i === 0 || !all[0].toLowerCase().includes(p.toLowerCase()));
+  const text = parts.join(', ');
+  return text === text.toUpperCase() ? text.toLowerCase().replace(/(^|[\s(&/-])\p{L}/gu, (m) => m.toUpperCase()) : text;
+}
+
+async function usdaLookup(codes) {
+  if (typeof DecompressionStream === 'undefined') return null; // iOS before 16.4
+  usdaIndex ??= usdaFile('index.json').then((res) => res.json()).catch((err) => { usdaIndex = null; throw err; });
+  const index = await usdaIndex;
+  for (const code of codes) {
+    const key = code.replace(/^0+/, '');
+    const piece = index.findLastIndex((first) => first <= Number(key));
+    if (piece < 0) continue;
+    const { body } = await usdaFile(`${piece}.gz`);
+    const found = (await new Response(body.pipeThrough(new DecompressionStream('gzip'))).json())[key];
+    if (!found) continue;
+    const [name, brand, text, date, kcal, sugar, sodium, fat] = found;
+    const amounts = { 'energy-kcal_100g': kcal, sugars_100g: sugar, salt_100g: sodium === null ? null : +((sodium * 2.5) / 1000).toFixed(3), fat_100g: fat };
+    return {
+      code,
+      product_name: tidyName(name),
+      brands: tidyName(brand),
+      ingredients_text_en: text,
+      nutriments: Object.fromEntries(Object.entries(amounts).filter(([, v]) => v !== null)),
+      usda: date,
+    };
+  }
+  return null;
+}
+
+/** The database's entry, if any, with the ingredients and anything else it lacks from the USDA. */
+function withUsda(product, usda) {
+  if (!product) return usda;
+  return {
+    ...product,
+    product_name: product.product_name || usda.product_name,
+    brands: product.brands || usda.brands,
+    ingredients_text_en: usda.ingredients_text_en,
+    nutriments: { ...usda.nutriments, ...product.nutriments },
+    usda: usda.usda,
+  };
+}
+
 // Items added from a photo that the database can't name; the person names them.
 const isOwn = (p) => Boolean(p?.scanned && (p.scanned.own || p.code?.startsWith(LABEL)));
 const ownName = (p) => (p?.product_name === 'Scanned ingredients' ? '' : p?.product_name ?? ''); // that was the old default
@@ -217,22 +276,35 @@ async function check(codes, { tab = 'scan', saved } = {}) {
   const mine = session;
   $('status').textContent = 'Checking…';
   const problem = (title, reason) => showResult({ verdict: 'unknown', title, brand: `Barcode ${codes[0]}`, reasons: [reason], tab });
-  let product;
+  const isReadable = (p) => Boolean(p && evaluate(p, settings).readable);
   // Ingredients read from a photo earlier, for when the database has none.
   const own = loadHistory().find((i) => i.code === codes[0] && i.product?.scanned)?.product;
-  try {
-    product = codes[0].startsWith(LABEL) ? own : await lookup(codes);
-    if (mine !== session) return;
-    if (own && !(product && evaluate(product, settings).readable)) product = own;
-    else remember(codes[0], product);
-  } catch {
-    if (mine !== session) return;
-    if (!saved && !own) {
-      problem('Couldn’t check this item', 'Couldn’t reach the food database. Check your connection and try again.');
-      offerPhoto({ code: codes[0] });
-      return;
+  let product = null;
+  let failed = false;
+  if (codes[0].startsWith(LABEL)) product = own;
+  else {
+    try {
+      product = await lookup(codes);
+    } catch (err) {
+      console.error(err);
+      failed = true;
+      product = saved ?? null;
     }
-    product = own ?? saved;
+    if (mine !== session) return;
+    if (!isReadable(product)) {
+      if (own) product = own;
+      else {
+        const usda = await usdaLookup(codes).catch((err) => { console.error(err); return null; });
+        if (mine !== session) return;
+        if (usda) product = withUsda(product, usda);
+      }
+    }
+    if (product !== own && (product || !failed)) remember(codes[0], product);
+  }
+  if (!product && failed) {
+    problem('Couldn’t check this item', 'Couldn’t reach the food database. Check your connection and try again.');
+    offerPhoto({ code: codes[0] });
+    return;
   }
   if (!product) {
     problem('Product not found', 'This product isn’t in the database.');
@@ -259,7 +331,11 @@ function judge(product, code, tab) {
   });
   if (isOwn(product)) showOwn(product, code);
   if (product.scanned?.other) $('footnote').textContent = 'This isn’t a food label. Kiki’s is made for food, so check the package.';
-  else if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
+  else if (product.usda && !product.scanned && readable) {
+    const [year, month] = product.usda.split('-');
+    const date = new Date(year, month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    $('footnote').textContent = `Ingredients from the USDA, ${date}. Recipes change, so check the package.`;
+  } else if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
   if (!readable || (product.scanned && verdict === 'unknown')) offerPhoto({ code, product });
 }
 
@@ -761,6 +837,7 @@ addEventListener('resize', fitIngredients);
 function fillScreen() {
   const typing = document.activeElement?.matches('input, textarea');
   if (!navigator.standalone || typing) return;
+  document.documentElement.classList.add('home-app');
   const gap = innerHeight > innerWidth ? screen.height - innerHeight : 0;
   document.documentElement.classList.toggle('short', gap > 0 && gap <= 100);
 }

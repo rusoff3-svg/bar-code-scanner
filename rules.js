@@ -13,6 +13,8 @@ export const FOODS = [
       'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast", 'graham', 'matzo', 'matzah', 'orzo', 'udon', 'freekeh',
       'bleached flour', 'unbleached flour', 'all-purpose flour', 'all purpose flour', 'white flour', 'cake flour', 'pastry flour'],
     except: ['gluten[- ]free', 'wheat[- ]free'],
+    // As an ingredient on their own these are nearly always wheat.
+    maybe: ['flour', 'pasta', 'macaroni', 'spaghetti', 'noodle', 'bread', 'crust', 'dough', 'cookie', 'cracker', 'pretzel', 'biscuit', 'wafer'],
   },
   {
     id: 'oats', label: 'Oats', tags: ['en:oats', 'en:oat'], aliases: ['oat', 'oatmeal'],
@@ -24,11 +26,12 @@ export const FOODS = [
     words: ['milk', 'skimmed milk', 'buttermilk', 'milkfat', 'butter', 'butterfat', 'butteroil', 'cream', 'cheese',
       'whey', 'casein', 'caseinate', 'lactose', 'lactalbumin', 'yogurt', 'yoghurt', 'ghee', 'curd', 'kefir',
       'custard', 'cheddar', 'mozzarella', 'parmesan', 'ricotta', 'mascarpone', 'dairy', 'feta', 'gouda',
-      'provolone', 'brie', 'asiago', 'pecorino', 'paneer', 'quark', 'skyr', 'dulce de leche', 'lactoglobulin'],
+      'provolone', 'brie', 'asiago', 'pecorino', 'paneer', 'quark', 'skyr', 'dulce de leche', 'lactoglobulin',
+      'romano', 'havarti', 'gruyere', 'manchego', 'camembert', 'gorgonzola', 'burrata', 'monterey jack', 'colby', 'labneh', 'half and half', 'half & half', 'gelato'],
     except: ['(?:non[- ]dairy|dairy[- ]free|milk[- ]free|lactose[- ]free)',
-      '(?:coconut|almond|soy|soya|oat|rice|cashew|hemp) ?(?:milk|cream|butter|yogurt|yoghurt)',
+      '(?:coconut|almond|soy|soya|oat|rice|cashew|hemp|flax|nut|pea|macadamia|plant) ?(?:milk|cream|butter|yogurt|yoghurt)s?',
       '(?:peanut|cocoa|shea|nut|seed|sunflower|apple|mango|kokum) ?butter',
-      'cream of tartar', 'butter ?beans?', 'butter lettuce', 'milk thistle', 'bean curd'],
+      'cream of tartar', 'cream of (?:wheat|rice|coconut)', 'cream soda', 'butter ?beans?', 'butter lettuce', 'milk thistle', 'bean curd'],
   },
   {
     id: 'eggs', label: 'Eggs', tags: ['en:eggs', 'en:egg'],
@@ -55,14 +58,19 @@ export const FOODS = [
     id: 'fish', label: 'Fish', tags: ['en:fish'],
     words: ['fish', 'anchovy', 'anchovies', 'salmon', 'tuna', 'cod', 'haddock', 'pollock', 'tilapia', 'sardine',
       'mackerel', 'herring', 'trout', 'halibut', 'sprat', 'bass', 'snapper', 'grouper', 'flounder', 'perch', 'mahi mahi',
-      'catfish', 'swordfish', 'whitefish', 'monkfish', 'eel', 'bonito', 'caviar', 'roe', 'surimi'],
-    except: [],
+      'catfish', 'swordfish', 'whitefish', 'monkfish', 'eel', 'bonito', 'caviar', 'roe', 'surimi',
+      'swai', 'basa', 'pangasius', 'sole', 'steelhead', 'cobia', 'redfish', 'red drum', 'rockfish', 'codfish', 'pollack', 'saury', 'sauries', 'milkfish',
+      'barramundi', 'walleye', 'mullet', 'smelt', 'kipper', 'albacore', 'skipjack', 'sailfish', 'whiting', 'sturgeon', 'kingfish', 'yellowtail', 'shark',
+      'hake', 'hoki', 'turbot', 'arctic char', 'lingcod', 'sablefish', 'amberjack', 'marlin', 'pompano', 'wahoo', 'branzino', 'saithe', 'orange roughy',
+      'mahi-mahi', 'mahi', 'ahi', 'unagi', 'hamachi', 'tobiko', 'masago', 'ikura', 'katsuobushi', 'dashi', 'croaker', 'scad', 'jellyfish', 'nam pla', 'sunfish', 'corvina', 'threadfin', 'warehou', 'filefish'],
+    except: ['sole (?:ingredient|source)'],
   },
   {
     id: 'shellfish', label: 'Shellfish', tags: ['en:crustaceans', 'en:molluscs', 'en:shellfish'],
     words: ['shellfish', 'crustacean', 'mollusc', 'mollusk', 'shrimp', 'prawn', 'crab', 'lobster', 'crayfish',
       'krill', 'clam', 'mussel', 'oyster', 'scallop', 'squid', 'octopus',
-      'calamari', 'cuttlefish', 'langoustine', 'abalone', 'conch'],
+      'calamari', 'cuttlefish', 'langoustine', 'abalone', 'conch',
+      'crabmeat', 'crawfish', 'cephalopod', 'cockle', 'whelk', 'escargot', 'snail', 'scampi', 'sea urchin', 'sea cucumber'],
     except: ['oyster mushrooms?'],
   },
   {
@@ -74,14 +82,16 @@ export const FOODS = [
     words: ['meat', 'beef', 'pork', 'chicken', 'turkey', 'poultry', 'lamb', 'mutton', 'veal', 'ham', 'bacon',
       'sausage', 'duck', 'goose', 'venison', 'bison', 'pepperoni', 'salami', 'prosciutto', 'pancetta', 'chorizo',
       'liver', 'lard', 'tallow', 'suet', 'gelatin', 'gelatine', 'collagen', 'bone broth', 'brisket', 'pastrami', 'bologna',
-      'mortadella', 'bratwurst', 'kielbasa', 'andouille', 'bresaola', 'rabbit', 'animal fat'],
-    except: ['(?:vegan|vegetarian|veggie|plant[- ]based|meatless|imitation) (?:meat|beef|pork|chicken|turkey|ham|bacon|sausage)s?',
-      'meat[- ]free'],
+      'mortadella', 'bratwurst', 'kielbasa', 'andouille', 'bresaola', 'rabbit', 'animal fat',
+      'hog', 'steak', 'sparerib', 'spare rib', 'jerky', 'capocollo', 'capicola', 'soppressata', 'salame', 'guanciale', 'hen', 'quail', 'elk', 'ostrich', 'oxtail', 'tripe',
+      'chitterling', 'bovine', 'porcine', 'foie gras', 'frankfurter', 'wiener', 'hot dog', 'hotdog', 'meatball', 'carnitas', 'boar', 'goat meat'],
+    except: ['(?:vegan|vegetarian|veggie|plant[- ]based|meatless|imitation) (?:meat|beef|pork|chicken|turkey|ham|bacon|sausage|steak|meatball|jerky|hot ?dog)s?',
+      'meat[- ]free', 'steak (?:sauce|seasoning|rub|fries|fry)', 'hen[- ]of[- ]the[- ]woods', 'beefsteak tomato(?:es)?'],
   },
   {
     id: 'pork', label: 'Pork', tags: ['en:pork'],
     words: ['pork', 'ham', 'bacon', 'lard', 'prosciutto', 'pancetta', 'pepperoni', 'salami', 'chorizo',
-      'gelatin', 'gelatine'],
+      'gelatin', 'gelatine', 'hog', 'sparerib', 'spare rib', 'capocollo', 'capicola', 'soppressata', 'salame', 'guanciale', 'carnitas', 'chitterling', 'porcine', 'boar'],
     except: ['(?:vegan|vegetarian|veggie|plant[- ]based|turkey|beef) (?:ham|bacon|pepperoni|salami)', '(?:beef|fish) gelatine?'],
   },
   {
@@ -118,7 +128,7 @@ const seafood = {
 };
 const insects = { words: ['carmine', 'cochineal', 'e120'], tags: [], except: [] };
 const pork = {
-  words: ['pork', 'ham', 'bacon', 'lard', 'prosciutto', 'pancetta'], tags: ['en:pork'], except: food('pork').except,
+  words: ['pork', 'ham', 'bacon', 'lard', 'prosciutto', 'pancetta', 'hog', 'porcine', 'capocollo', 'capicola', 'soppressata', 'guanciale', 'carnitas', 'chitterling', 'boar'], tags: ['en:pork'], except: food('pork').except,
 };
 const RENNET = ['rennet', 'enzyme', 'l-cysteine', 'worcestershire sauce'];
 const SYMBOL = 'no label on file. Look for the symbol on the package.';
@@ -181,6 +191,19 @@ function checkDiet(diet, { texts: full, tags, allergens, product, readable }) {
   }
   if (diet.analysis && analysis.includes(`en:maybe-${diet.analysis}`)) return { unknown: 'an ingredient can come from animals' };
   return {};
+}
+
+// Packaged meat often lists only what was added to it ("Cured with: water, salt"), never the meat.
+const PARTIAL = /^[^a-z]*(?:(?:hardwood |naturally )?(?:cured?|curing|basted|rubbed|seasoned|marinated|coated|injected|enhanced) ?(?:with|in|nte|ingredients)|contain(?:s|ing)? up to|(?:marinade|solution|brine|seasoning|rub|cure) ingredients|tenderness)/i;
+const ANIMAL_FREE = /\b(?:vegan|vegetarian|veggie|plant[- ]based|meatless|meat[- ]free|meatfree|dairy[- ]free|non[- ]dairy|imitation|tofu|seitan)\b/i;
+
+/** Why the ingredient list may leave this food out, or null: the product's name says so, or the list is only the marinade. */
+function hidden({ words, except }, name, texts, animal) {
+  const plain = name.replace(/\b(?:no|non|without|zero)[- ]\p{L}+/giu, ' ').replace(/\p{L}+[- ](?:free|less)\b/giu, ' ');
+  const [m] = animal && ANIMAL_FREE.test(name) ? [] : findMatches(plain, words, except);
+  if (m) return `not in the ingredients, but the name says “${plain.slice(...m).toLowerCase()}”`;
+  if (animal && texts.length && texts.every((t) => PARTIAL.test(t))) return 'the list covers only what was added to it';
+  return null;
 }
 
 // Limits per 100 g (or 100 ml for drinks), from the UK front-of-pack label bands.
@@ -256,6 +279,9 @@ const ENGLISH = set(`sugar corn oil flour starch syrup acid flavor flavors flavo
   raspberry raspberries blackberry blackberries pectin basil oregano dill thyme rosemary parsley cilantro mustard herbs
   peppers chili chilies jalapeno jalapenos cucumber squash pumpkin beets kale maple sea black white red green brown sweet
   the if than more keep away children help use each per day glycerin sorbitol cellulose hydrated wax
+  shrimp broccoli cauliflower pineapple asparagus lettuce popcorn greens olives moisture retain purified spring sprouts added yellow wild farm
+  raised ripe cooked raw pure distilled mineral dioxide chloride bicarbonate watermelon celery fillet fillets steak osmosis smoke turnip zucchini
+  apricots soy soybeans protein pecan pistachios bananas seaweed ground ingredients blend unsweetened
   cinnamon chicken beef pork turkey fish cheese cream dried roasted vegetable vegetables fruit leaves tea coffee`);
 const FOREIGN = set(`de del la las el los y con sin sal agua azúcar azucar aceite harina trigo leche huevo huevos maíz
   du des le les et avec sans sel eau sucre huile farine blé lait oeuf oeufs œuf œufs poudre
@@ -377,6 +403,7 @@ export function evaluate(product, settings) {
   const traces = product.traces_tags ?? [];
   const ingredientTags = product.ingredients_tags ?? [];
   const missing = unreadable(product, texts);
+  const name = clean(product.product_name ?? '');
 
   // Oats are often tagged as gluten just for being oats, and often have traces of it unless labeled gluten-free.
   const oats = FOODS.find((f) => f.id === 'oats');
@@ -386,7 +413,9 @@ export function evaluate(product, settings) {
     ...FOODS.filter((f) => settings.foods?.includes(f.id)),
     ...(settings.custom ?? []).map((w) => ({ label: w, tags: [], words: [w.toLowerCase()], except: [] })),
   ];
-  for (const { id, label, tags, words, except } of checks) {
+  for (const check of checks) {
+    const { id, label, tags, words, except } = check;
+    const before = avoid.length + unknown.length;
     const matched = new Set();
     const inTexts = new Set();
     texts.forEach((t, i) => {
@@ -419,12 +448,24 @@ export function evaluate(product, settings) {
       listed.push({ reason, inTexts: null }); // the headline already says it
     }
     else if (!readable) unknown.push(`${label}: ${missing}`);
+
+    if (readable && avoid.length + unknown.length === before) {
+      const why = hidden(check, name, texts, ['meat', 'pork', 'fish', 'shellfish', 'dairy', 'eggs'].includes(id));
+      const vague = check.maybe && !(product.labels_tags ?? []).includes('en:no-gluten') && !/gluten[- ]free/i.test(`${name} ${texts.join(' ')}`)
+        && texts.map((t) => t.match(new RegExp(`(?:^|[,;:.([]\\s*)(?:organic |enriched |unbleached |bleached |cooked )*(${check.maybe.join('|')})s?(?=\\s*(?:[,;:.()[\\]]|$))`, 'iu'))?.[1]).find(Boolean);
+      if (why) unknown.push(`${label}: ${why}`);
+      else if (vague) unknown.push(`${label}: “${vague.toLowerCase()}” is usually wheat`);
+    }
   }
 
   const diets = DIETS.filter((d) => settings.diets?.includes(d.id));
   for (const diet of diets) {
     const result = checkDiet(diet, { texts, tags: ingredientTags, allergens, product, readable });
     if (result.unknown) unknown.push(`${diet.label}: ${result.unknown}`);
+    else if (!result.ranges && readable && !(product.labels_tags ?? []).some((t) => diet.labels.test(t))) {
+      const why = diet.no.map((n) => hidden(n, name, texts, true)).find(Boolean);
+      if (why) unknown.push(`${diet.label}: ${why}`);
+    }
     if (!result.ranges) continue;
     const label = `Not ${diet.label.toLowerCase()}`;
     const reason = `${label}: based on the food database`;

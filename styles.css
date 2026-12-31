@@ -17,8 +17,9 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 /* See fillScreen in app.js: the home indicator sits in a strip below the page, coloured like the tab bar. */
-.short { --tabs: 64px; background: color-mix(in srgb, var(--bg) 88%, var(--answer, var(--bg))); }
-.short body { min-height: 100vh; }
+.short { --tabs: 64px; }
+.home-app { background: color-mix(in srgb, var(--bg) 88%, var(--answer, var(--bg))); }
+.home-app body { min-height: 100vh; }
 html { font: 17px/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 /* iPhone and iPad only: follow the text size chosen in Settings. */
 @supports (-webkit-touch-callout: none) { html { font: -apple-system-body; } }

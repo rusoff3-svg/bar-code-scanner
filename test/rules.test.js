@@ -195,3 +195,17 @@ test('misread short food words are not missed', () => {
   assert.deepEqual(misread('eqgs, salt', ['egg']), ['eqgs', 'egg']);
   assert.equal(misread('rye flour, sardines, for the oil, 10g', ['roe', 'cod', 'egg', 'sardine', 'soy']), null);
 });
+test('food missing from its own ingredient list is never green', () => {
+  const check = (name, text, foods, extra = {}) => evaluate(en(text, { product_name: name }), { foods, ...extra }).verdict;
+  assert.equal(check('Smoked Ham', 'Cured with: water, salt, brown sugar', ['meat']), 'unknown');
+  assert.equal(check('Smoked Ham', 'Cured with: water, salt, brown sugar', ['pork']), 'unknown');
+  assert.equal(check('Boneless loin', 'Cured with water, salt, sugar', ['meat']), 'unknown');
+  assert.equal(check('Smoked Ham', 'Cured with: water, salt, brown sugar', [], { diets: ['pescatarian'] }), 'unknown');
+  assert.equal(check('Smoked Ham', 'Cured with: water, salt, brown sugar', ['gluten']), 'go');
+  assert.equal(check('Vegan ham', 'water, soy protein, salt', ['meat']), 'go');
+  assert.equal(check('Almond milk', 'water, almonds, salt', ['dairy']), 'go');
+  assert.equal(check('Dairy-free cheese style dip', 'water, cashews, salt', ['dairy']), 'go');
+  assert.equal(check('Frozen fillets', 'swai, water, salt', ['fish']), 'nogo');
+  assert.equal(check('Pie', 'apples, flour, sugar', ['gluten']), 'unknown');
+  assert.equal(check('Pie', 'apples, rice flour, sugar', ['gluten']), 'go');
+});
