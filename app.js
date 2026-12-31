@@ -1,4 +1,4 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=13';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=14';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -37,7 +37,7 @@ function chosenLabels() {
 }
 
 function show(screen, colour = '', tab = screen) {
-  for (const id of ['setup', 'scan', 'label', 'result', 'history']) $(id).hidden = id !== screen;
+  for (const id of ['setup', 'scan', 'label', 'share', 'result', 'history']) $(id).hidden = id !== screen;
   for (const id of ['setup', 'scan', 'history']) {
     if (id === tab) $(`tab-${id}`).setAttribute('aria-current', 'page');
     else $(`tab-${id}`).removeAttribute('aria-current');
@@ -258,6 +258,13 @@ function judge(product, code, tab) {
   if (product.scanned?.other) $('footnote').textContent = 'This isn’t a food label. Kiki’s is made for food, so check the package.';
   else if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
   if (!readable || (product.scanned && verdict === 'unknown')) offerPhoto({ code, product });
+  // Only clear, checked food labels with a barcode are worth giving to other people.
+  if (product.scanned?.shared) $('footnote').textContent = 'You added this to Open Food Facts.';
+  else if (product.scanned?.clear && !product.scanned.other && verdict !== 'unknown' && !code.startsWith(LABEL)) {
+    sharing = { code, product, tab };
+    $('share-open').hidden = false;
+    fitIngredients();
+  }
 }
 
 // ---------- Ingredient list from a photo ----------
@@ -269,6 +276,7 @@ const MAX_DOUBTFUL = 0.15; // well-read real labels had up to 14% doubtful words
 let target = {}; // what the photo is for: { code, product }, or {} without a barcode
 let readText = null; // { text, clear } as first read, to tell whether the person corrected it
 let photoUrl = '';
+let labelFile = null;
 let thumb = ''; // small copy of the label photo, shown until there is one of the package
 
 function shrink(img, max) {
@@ -310,6 +318,7 @@ $('own-file').addEventListener('change', async ({ target: input }) => {
     const img = el('img', { src: url });
     await img.decode();
     updateOwn(item, {}, { photo: thumbnail(img), front: true });
+    keepPhoto(item.code, 'front', input.files[0]);
     if (own === item && !$('result').hidden) showOwn(item.product, item.code);
   } catch (err) {
     console.error(err);
@@ -331,6 +340,7 @@ function openLabel(item) {
   target = item;
   readText = null;
   thumb = '';
+  labelFile = null;
   const before = item.product?.scanned ? item.product : null; // reopened to fix the words
   $('label-text').value = before?.ingredients_text_en ?? '';
   const named = item.product && !isOwn(item.product) && item.product.product_name;
@@ -370,6 +380,7 @@ async function readPhoto(file) {
     await img.decode();
     const canvas = shrink(img, 2000);
     thumb = thumbnail(img);
+    labelFile = file;
     if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
     worker = await window.Tesseract.createWorker('eng', 1, {
       workerPath: `${TESSERACT}worker.min.js`,
@@ -430,9 +441,136 @@ $('label-form').addEventListener('submit', (e) => {
       ...(!named && { front, photo: (front && target.product.scanned.photo) || thumb || target.product?.scanned?.photo }),
     },
   };
+  if (labelFile) keepPhoto(code, 'ingredients', labelFile);
   remember(code, product);
   judge(product, code, 'scan');
 });
+
+// ---------- Add to Open Food Facts ----------
+// Everyone who scans the barcode later gets the ingredients. Each person uses their own account: this app's code is
+// public, so it can't hold a shared password. The password is never stored.
+const OFF = 'https://world.openfoodfacts.org/cgi/';
+const SHARE_KEY = 'share'; // { user, uuid }
+let sharing = null; // { code, product, tab }
+const photos = new Map(); // code -> { ingredients, front }, full size, until the app closes
+
+function keepPhoto(code, side, file) {
+  photos.set(code, { ...photos.get(code), [side]: file });
+}
+
+$('share-open').addEventListener('click', () => {
+  const { code, product } = sharing;
+  const kept = photos.get(code) ?? {};
+  $('share-code').textContent = `Barcode ${code}`;
+  $('share-name').value = ownName(product);
+  $('share-name').hidden = !isOwn(product);
+  $('share-name').required = isOwn(product);
+  $('share-text').textContent = product.ingredients_text_en;
+  const sides = [kept.ingredients && 'ingredient', kept.front && 'package'].filter(Boolean);
+  $('share-photos').textContent = sides.length ? `Also sent: your ${sides.join(' and ')} photo${sides.length > 1 ? 's' : ''}.` : 'No photos will be sent.';
+  $('share-sure').checked = false;
+  $('share-user').value ||= read(SHARE_KEY, {}).user ?? '';
+  $('share-status').textContent = '';
+  $('share-send').disabled = false;
+  show('share', '', 'scan');
+});
+
+class ShareError extends Error {}
+
+async function post(page, fields, timeout = 20000) {
+  const body = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value instanceof Blob) body.append(key, value, `${key}.jpg`);
+    else body.append(key, value);
+  }
+  return fetch(OFF + page, { method: 'POST', body, signal: AbortSignal.timeout(timeout) });
+}
+
+// Redrawn, so the location and other details a phone hides in photos are not sent.
+async function cleanPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = el('img', { src: url });
+    await img.decode();
+    return await new Promise((done, fail) => {
+      shrink(img, 2000).toBlob((b) => (b ? done(b) : fail(new Error('photo'))), 'image/jpeg', 0.85);
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const sameText = (a, b) => [a, b].map((t) => (t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).every((t, i, all) => t && t === all[0]);
+
+async function share({ code, product }, login, status) {
+  const signedIn = await post('session.pl', login);
+  if (signedIn.status === 403) throw new ShareError('Wrong username or password.');
+  if (!signedIn.ok) throw new Error(`session ${signedIn.status}`);
+
+  // Never replace a list somebody else added in the meantime.
+  const now = await lookup([code]);
+  if (now && evaluate(now, settings).readable) throw new ShareError('Someone has already added the ingredients. Scan it again to see them.');
+
+  const saved = read(SHARE_KEY, {});
+  const uuid = saved.uuid ?? [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0')).join('');
+  write(SHARE_KEY, { user: login.user_id, uuid });
+  status('Adding…');
+  const app = { ...login, code, app_name: 'Kikis', app_version: '1', app_uuid: uuid };
+  const res = await post('product_jqm2.pl', {
+    ...app,
+    ...(!now && { lang: 'en' }),
+    ...(isOwn(product) && !now?.product_name && { product_name_en: ownName(product) }),
+    ingredients_text_en: product.ingredients_text_en,
+    comment: 'Ingredients read from the label and checked by the user',
+  });
+  // A refused change can come back as an ordinary page, so only an explicit yes counts.
+  const answer = await res.json().catch(() => null);
+  if (answer?.status !== 1) throw new Error(`save ${res.status} ${answer?.status_verbose ?? ''}`);
+
+  let missed = 0;
+  for (const [side, file] of Object.entries(photos.get(code) ?? {})) {
+    if (side === 'front' && now?.image_front_url) continue;
+    status('Sending the photo…');
+    try {
+      const field = `${side}_en`;
+      const sent = await post('product_image_upload.pl', { ...app, imagefield: field, [`imgupload_${field}`]: await cleanPhoto(file) }, 45000);
+      const reply = await sent.json();
+      if (!/^status ok$/i.test(reply.status)) throw new Error(`photo ${JSON.stringify(reply).slice(0, 200)}`);
+    } catch (err) {
+      console.error(err);
+      missed += 1;
+    }
+  }
+  status('Checking it was saved…');
+  const after = await lookup([code]).catch(() => null);
+  return { missed, visible: sameText(after?.ingredients_text_en || after?.ingredients_text, product.ingredients_text_en) };
+}
+
+$('share-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const item = sharing;
+  const mine = session;
+  const status = (text) => { if (mine === session && !$('share').hidden) $('share-status').textContent = text; };
+  $('share-send').disabled = true;
+  status('Signing in…');
+  try {
+    if (isOwn(item.product)) updateOwn(item, { product_name: $('share-name').value.trim() });
+    const { missed, visible } = await share(item, { user_id: $('share-user').value.trim(), password: $('share-pass').value }, status);
+    updateOwn(item, {}, { shared: true });
+    photos.delete(item.code);
+    if (mine !== session || $('share').hidden) return;
+    judge(item.product, item.code, item.tab);
+    $('footnote').textContent = (visible ? 'Added. Anyone who scans this barcode now gets the ingredients.' : 'Sent. It isn’t showing in the database yet.')
+      + (missed ? ' A photo didn’t go through.' : '');
+    fitIngredients();
+  } catch (err) {
+    console.error(err);
+    status(err instanceof ShareError ? err.message : 'Couldn’t confirm it was added. Check your connection and try again.');
+  } finally {
+    if (sharing === item) $('share-send').disabled = false;
+  }
+});
+$('share-back').addEventListener('click', () => judge(sharing.product, sharing.code, sharing.tab));
 
 // "Gluten: no list", "Dairy: no list" -> "Gluten, Dairy: no list"
 function grouped(reasons) {
@@ -573,6 +711,7 @@ function showResult({ verdict, title, brand, headline = [], reasons, photo, code
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
   $('read-label').hidden = true;
+  $('share-open').hidden = true;
   showNutrition(nutriments, grade);
   showPhoto(photo, code, title);
   showIngredients(ingredients);
