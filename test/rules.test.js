@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluate, expandUpcE, productCodes } from '../rules.js';
+
+const en = (text, extra = {}) => ({ lang: 'en', ingredients_text: text, ...extra });
+const verdict = (product, ...foods) => evaluate(product, { foods }).verdict;
+
+test('red when an avoided food is listed', () => {
+  assert.equal(verdict(en('Enriched wheat flour, sugar'), 'gluten'), 'nogo');
+  assert.equal(verdict(en('Potatoes, WHEY powder'), 'dairy'), 'nogo');
+  assert.equal(verdict(en('sugar, gelatin'), 'meat'), 'nogo');
+  assert.equal(verdict(en('Peas, _eggs_'), 'eggs'), 'nogo');
+});
+test('green when none is listed', () => {
+  assert.equal(verdict(en('Corn, sunflower oil, salt'), 'gluten', 'dairy', 'meat'), 'go');
+});
+test('lookalike words do not trigger red', () => {
+  assert.equal(verdict(en('Buckwheat, maltodextrin, gluten-free corn'), 'gluten'), 'go');
+  assert.equal(verdict(en('Coconut milk, cocoa butter, peanut butter, cream of tartar'), 'dairy'), 'go');
+  assert.equal(verdict(en('Coconut, nutmeg, butternut squash'), 'nuts', 'dairy'), 'go');
+});
+test('an exception does not hide a real match', () => {
+  assert.equal(verdict(en('Coconut milk, skim milk'), 'dairy'), 'nogo');
+  assert.equal(verdict(en('Lactose-free milk'), 'dairy'), 'nogo');
+});
+test('allergen and trace tags are red even without text', () => {
+  assert.equal(verdict({ allergens_tags: ['en:milk'] }, 'dairy'), 'nogo');
+  assert.equal(verdict(en('corn', { traces_tags: ['en:gluten'] }), 'gluten'), 'nogo');
+});
+test('missing or unreadable data is never green', () => {
+  assert.equal(verdict({}, 'gluten'), 'unknown');
+  assert.equal(verdict(en('  '), 'gluten'), 'unknown');
+  assert.equal(verdict({ lang: 'de', ingredients_text: 'Weizenmehl' }, 'gluten'), 'unknown');
+  assert.equal(evaluate(en('corn'), { foods: [], salt: 'high' }).verdict, 'unknown');
+  assert.equal(evaluate(en('corn'), { foods: [] }).verdict, 'unknown');
+});
+test('salt and sugar limits', () => {
+  const p = (nutriments, extra) => en('x', { nutriments, ...extra });
+  assert.equal(evaluate(p({ salt_100g: 1.6 }), { salt: 'high' }).verdict, 'nogo');
+  assert.equal(evaluate(p({ salt_100g: 1 }), { salt: 'high' }).verdict, 'go');
+  assert.equal(evaluate(p({ salt_100g: 1 }), { salt: 'strict' }).verdict, 'nogo');
+  assert.equal(evaluate(p({ sodium_100g: 0.8 }), { salt: 'high' }).verdict, 'nogo');
+  assert.equal(evaluate(p({ salt_100g: 0 }), { salt: 'strict' }).verdict, 'go');
+  assert.equal(evaluate(p({ sugars_100g: 12 }, { categories_tags: ['en:beverages'] }), { sugar: 'high' }).verdict, 'nogo');
+});
+test('custom ingredients', () => {
+  assert.equal(evaluate(en('Sugar, Palm Oil'), { custom: ['palm oil'] }).verdict, 'nogo');
+  assert.equal(evaluate(en('Sugar'), { custom: ['c++ (x'] }).verdict, 'go');
+});
+test('barcodes', () => {
+  assert.deepEqual(productCodes('3017620422003'), ['3017620422003']);
+  assert.deepEqual(productCodes('3017620422004'), []);
+  assert.deepEqual(productCodes('0 36000 29145 2'), ['036000291452']);
+  assert.equal(expandUpcE('04252614'), '042100005264');
+  assert.deepEqual(productCodes('04252614', 'upc_e'), ['042100005264']);
+  assert.deepEqual(productCodes('abc'), []);
+});

@@ -1,0 +1,173 @@
+// Decides whether a product is OK for the chosen "avoid" list.
+// Safety rule: missing data is never reported as "go".
+
+// `tags`   - Open Food Facts allergen/ingredient tags that mean a match
+// `words`  - English ingredient words that mean a match (plurals are automatic)
+// `except` - phrases removed before looking for `words`
+export const FOODS = [
+  {
+    id: 'gluten', label: 'Gluten',
+    tags: ['en:gluten', 'en:wheat', 'en:barley', 'en:rye', 'en:oats', 'en:oat', 'en:spelt'],
+    words: ['gluten', 'wheat', 'wholewheat', 'barley', 'rye', 'malt', 'malted', 'spelt', 'semolina', 'durum',
+      'farro', 'kamut', 'einkorn', 'emmer', 'triticale', 'couscous', 'bulgur', 'seitan', 'graham flour',
+      'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast", 'oat', 'oatmeal'],
+    except: ['gluten[- ]free', 'wheat[- ]free'],
+  },
+  {
+    id: 'dairy', label: 'Dairy',
+    tags: ['en:milk', 'en:dairy'],
+    words: ['milk', 'skimmed milk', 'buttermilk', 'milkfat', 'butter', 'butterfat', 'butteroil', 'cream', 'cheese',
+      'whey', 'casein', 'caseinate', 'lactose', 'lactalbumin', 'yogurt', 'yoghurt', 'ghee', 'curd', 'kefir',
+      'custard', 'cheddar', 'mozzarella', 'parmesan', 'ricotta', 'mascarpone', 'dairy'],
+    except: ['(?:non[- ]dairy|dairy[- ]free|milk[- ]free|lactose[- ]free)',
+      '(?:coconut|almond|soy|soya|oat|rice|cashew|hemp) ?(?:milk|cream|butter|yogurt|yoghurt)',
+      '(?:peanut|cocoa|shea|nut|seed|sunflower|apple|mango|kokum) ?butter',
+      'cream of tartar', 'butter ?beans?', 'butter lettuce', 'milk thistle', 'bean curd'],
+  },
+  {
+    id: 'eggs', label: 'Eggs', tags: ['en:eggs', 'en:egg'],
+    words: ['egg', 'albumen', 'albumin', 'ovalbumin', 'mayonnaise', 'meringue'],
+    except: ['egg[- ]free'],
+  },
+  {
+    id: 'peanuts', label: 'Peanuts', tags: ['en:peanuts', 'en:peanut'],
+    words: ['peanut', 'groundnut', 'arachis'], except: ['peanut[- ]free'],
+  },
+  {
+    id: 'nuts', label: 'Tree nuts', tags: ['en:nuts', 'en:nut', 'en:tree-nuts'],
+    words: ['nut', 'tree nut', 'almond', 'cashew', 'walnut', 'pecan', 'hazelnut', 'filbert', 'pistachio',
+      'macadamia', 'brazil nut', 'pine nut', 'praline', 'marzipan', 'gianduja'],
+    except: ['nut[- ]free'],
+  },
+  {
+    id: 'soy', label: 'Soy', tags: ['en:soybeans', 'en:soya', 'en:soy'],
+    words: ['soy', 'soya', 'soybean', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari'],
+    except: ['soya?[- ]free'],
+  },
+  {
+    id: 'fish', label: 'Fish', tags: ['en:fish'],
+    words: ['fish', 'anchovy', 'anchovies', 'salmon', 'tuna', 'cod', 'haddock', 'pollock', 'tilapia', 'sardine',
+      'mackerel', 'herring', 'trout', 'halibut'],
+    except: [],
+  },
+  {
+    id: 'shellfish', label: 'Shellfish', tags: ['en:crustaceans', 'en:molluscs', 'en:shellfish'],
+    words: ['shellfish', 'crustacean', 'mollusc', 'mollusk', 'shrimp', 'prawn', 'crab', 'lobster', 'crayfish',
+      'krill', 'clam', 'mussel', 'oyster', 'scallop', 'squid', 'octopus'],
+    except: ['oyster mushrooms?'],
+  },
+  {
+    id: 'sesame', label: 'Sesame', tags: ['en:sesame-seeds', 'en:sesame'],
+    words: ['sesame', 'tahini', 'benne', 'gingelly'], except: ['sesame[- ]free'],
+  },
+  {
+    id: 'meat', label: 'Meat & poultry', tags: ['en:meat', 'en:poultry', 'en:beef', 'en:pork', 'en:chicken'],
+    words: ['meat', 'beef', 'pork', 'chicken', 'turkey', 'poultry', 'lamb', 'mutton', 'veal', 'ham', 'bacon',
+      'sausage', 'duck', 'goose', 'venison', 'bison', 'pepperoni', 'salami', 'prosciutto', 'pancetta', 'chorizo',
+      'liver', 'lard', 'tallow', 'suet', 'gelatin', 'gelatine', 'collagen', 'bone broth'],
+    except: ['(?:vegan|vegetarian|veggie|plant[- ]based|meatless|imitation) (?:meat|beef|pork|chicken|turkey|ham|bacon|sausage)s?',
+      'meat[- ]free'],
+  },
+  {
+    id: 'pork', label: 'Pork', tags: ['en:pork'],
+    words: ['pork', 'ham', 'bacon', 'lard', 'prosciutto', 'pancetta', 'pepperoni', 'salami', 'chorizo',
+      'gelatin', 'gelatine'],
+    except: ['(?:vegan|vegetarian|veggie|plant[- ]based|turkey|beef) (?:ham|bacon|pepperoni|salami)', '(?:beef|fish) gelatine?'],
+  },
+];
+
+// Limits per 100 g (or 100 ml for drinks), from the UK front-of-pack label bands.
+export const LEVELS = [
+  { id: 'salt', label: 'Salt', strict: { food: 0.3, drink: 0.3 }, high: { food: 1.5, drink: 0.75 } },
+  { id: 'sugar', label: 'Sugar', strict: { food: 5, drink: 2.5 }, high: { food: 22.5, drink: 11.25 } },
+];
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function findWord(text, words, except = []) {
+  let t = ` ${text.toLowerCase().replace(/[’`]/g, "'").replace(/[_*]/g, '')} `;
+  for (const e of except) t = t.replace(new RegExp(`(?<![\\p{L}])${e}(?![\\p{L}])`, 'gu'), ' ; ');
+  const re = new RegExp(`(?<![\\p{L}])(?:${words.map(escapeRe).join('|')})(?:s|es)?(?![\\p{L}])`, 'u');
+  return t.match(re)?.[0] ?? null;
+}
+
+const number = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+function nutrient(product, id) {
+  const n = product.nutriments ?? {};
+  if (id === 'sugar') return number(n.sugars_100g);
+  const sodium = number(n.sodium_100g);
+  return number(n.salt_100g) ?? (sodium === null ? null : sodium * 2.5);
+}
+
+/**
+ * settings: { foods: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
+ * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[] }
+ */
+export function evaluate(product, settings) {
+  const avoid = [];
+  const unknown = [];
+  const texts = [product.ingredients_text_en, product.ingredients_text].filter((t) => t && t.trim());
+  // Word lists are English, so "nothing found" only means something for English text.
+  const readable = Boolean(product.ingredients_text_en?.trim()
+    || (product.lang === 'en' && product.ingredients_text?.trim()));
+  const allergens = product.allergens_tags ?? [];
+  const traces = product.traces_tags ?? [];
+  const ingredients = product.ingredients_tags ?? [];
+  const missing = texts.length ? 'ingredients are not in English' : 'no ingredient list on file';
+
+  const checks = [
+    ...FOODS.filter((f) => settings.foods?.includes(f.id)),
+    ...(settings.custom ?? []).map((w) => ({ label: w, tags: [], words: [w.toLowerCase()], except: [] })),
+  ];
+  for (const { label, tags, words, except } of checks) {
+    const word = texts.map((t) => findWord(t, words, except)).find(Boolean);
+    if (word) avoid.push(`${label}: lists “${word}”`);
+    else if (tags.some((t) => allergens.includes(t) || ingredients.includes(t))) avoid.push(`${label}: contains it`);
+    else if (tags.some((t) => traces.includes(t))) avoid.push(`${label}: may contain traces`);
+    else if (!readable) unknown.push(`${label}: ${missing}`);
+  }
+
+  const kind = (product.categories_tags ?? []).includes('en:beverages') ? 'drink' : 'food';
+  for (const level of LEVELS) {
+    const mode = settings[level.id];
+    if (!mode) continue;
+    const amount = nutrient(product, level.id);
+    if (amount === null) unknown.push(`${level.label}: amount not on file`);
+    else if (amount > level[mode][kind]) {
+      avoid.push(`${level.label}: ${+amount.toFixed(2)} g per 100 (your limit ${level[mode][kind]} g)`);
+    }
+  }
+
+  const chosen = checks.length || LEVELS.some((l) => settings[l.id]);
+  const verdict = avoid.length ? 'nogo' : unknown.length || !chosen ? 'unknown' : 'go';
+  return { verdict, avoid, unknown };
+}
+
+export function validCheckDigit(code) {
+  const d = [...code].map(Number);
+  const check = d.pop();
+  const sum = d.reverse().reduce((s, n, i) => s + n * (i % 2 ? 1 : 3), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+// Short UPC-E codes (small packages) -> the full 12-digit UPC-A.
+export function expandUpcE(code) {
+  const [ns, a, b, c, d, e, f, check] = code;
+  const body = f <= '2' ? `${a}${b}${f}0000${c}${d}${e}`
+    : f === '3' ? `${a}${b}${c}00000${d}${e}`
+      : f === '4' ? `${a}${b}${c}${d}00000${e}`
+        : `${a}${b}${c}${d}${e}0000${f}`;
+  return ns + body + check;
+}
+
+/** Returns the product codes worth looking up; empty if the barcode is not valid. */
+export function productCodes(raw, format = '') {
+  const code = raw.replace(/[\s-]/g, '');
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return [];
+  if (code.length > 8) return validCheckDigit(code) ? [code] : [];
+  const out = [];
+  if (format !== 'upc_e' && validCheckDigit(code)) out.push(code);
+  if (format !== 'ean_8' && /^[01]/.test(code) && validCheckDigit(expandUpcE(code))) out.push(expandUpcE(code));
+  return out;
+}

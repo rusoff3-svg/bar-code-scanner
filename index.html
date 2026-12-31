@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Go / No Go Food Scanner</title>
+  <meta name="theme-color" content="#14213d">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="setup" hidden>
+    <h1>What do you avoid?</h1>
+    <form id="form">
+      <div id="foods" class="chips"></div>
+      <div id="levels"></div>
+      <label class="field">Other ingredients to avoid
+        <input id="custom" type="text" placeholder="e.g. palm oil, cilantro" autocapitalize="none">
+        <small>Separate with commas</small>
+      </label>
+      <p id="setup-error" class="error" role="alert"></p>
+      <button class="primary">Save and scan</button>
+    </form>
+    <p class="note">Results come from Open Food Facts, a public database that can be wrong or out of date.
+      For a serious allergy or celiac disease, always read the package.</p>
+  </main>
+
+  <main id="scan" hidden>
+    <header><p id="avoiding"></p><button id="edit" type="button">Edit</button></header>
+    <div class="camera"><video id="video" playsinline muted></video><div class="frame"></div></div>
+    <p id="status" role="status"></p>
+    <form id="manual">
+      <input id="code" inputmode="numeric" placeholder="Or type the barcode number" aria-label="Barcode number">
+      <button>Check</button>
+    </form>
+  </main>
+
+  <main id="result" hidden>
+    <div id="icon" aria-hidden="true"></div>
+    <h1 id="verdict" tabindex="-1"></h1>
+    <p id="product"></p>
+    <ul id="reasons"></ul>
+    <p id="footnote" class="note"></p>
+    <button id="next" type="button" class="primary">Scan next item</button>
+  </main>
+
+  <script src="vendor/barcode-detector.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
