@@ -150,3 +150,16 @@ test('diets', () => {
   assert.deepEqual(both.ingredients.map((i) => i[0].why), [['Dairy', 'Not vegan'], ['Not halal', 'Not vegan']]);
   assert.deepEqual(diet('vegan', 'corn', { allergens_tags: ['en:milk'] }).notes, ['Not vegan: based on the food database']);
 });
+test('shared-equipment warnings count for avoided foods, not for diets', () => {
+  const p = en('corn, salt. May contain milk and egg.');
+  assert.equal(verdict(p, 'dairy'), 'nogo');
+  assert.equal(evaluate(p, { diets: ['vegan'] }).verdict, 'go');
+  assert.equal(evaluate(en('corn, oil (may contain beef fat)'), { diets: ['vegan'] }).verdict, 'nogo');
+  assert.equal(evaluate(en('corn. May contain nuts. Contains milk.'), { diets: ['vegan'] }).verdict, 'nogo');
+});
+test('less common names are recognised', () => {
+  assert.equal(verdict(en('sprats, water, salt'), 'fish'), 'nogo');
+  assert.equal(verdict(en('unbleached flour, sugar'), 'gluten'), 'nogo');
+  assert.equal(verdict(en('unbleached rice flour, sugar'), 'gluten'), 'go');
+  assert.equal(verdict(en('kielbasa, salt'), 'meat'), 'nogo');
+});

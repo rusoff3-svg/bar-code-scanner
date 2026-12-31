@@ -10,7 +10,8 @@ export const FOODS = [
     tags: ['en:gluten', 'en:wheat', 'en:barley', 'en:rye', 'en:spelt'],
     words: ['gluten', 'wheat', 'wholewheat', 'barley', 'rye', 'malt', 'malted', 'spelt', 'semolina', 'durum',
       'farro', 'kamut', 'einkorn', 'emmer', 'triticale', 'couscous', 'bulgur', 'seitan', 'graham flour',
-      'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast"],
+      'enriched flour', 'bread crumb', 'breadcrumb', 'panko', "brewer's yeast", 'graham', 'matzo', 'matzah', 'orzo', 'udon', 'freekeh',
+      'bleached flour', 'unbleached flour', 'all-purpose flour', 'all purpose flour', 'white flour', 'cake flour', 'pastry flour'],
     except: ['gluten[- ]free', 'wheat[- ]free'],
   },
   {
@@ -22,7 +23,8 @@ export const FOODS = [
     tags: ['en:milk', 'en:dairy'],
     words: ['milk', 'skimmed milk', 'buttermilk', 'milkfat', 'butter', 'butterfat', 'butteroil', 'cream', 'cheese',
       'whey', 'casein', 'caseinate', 'lactose', 'lactalbumin', 'yogurt', 'yoghurt', 'ghee', 'curd', 'kefir',
-      'custard', 'cheddar', 'mozzarella', 'parmesan', 'ricotta', 'mascarpone', 'dairy'],
+      'custard', 'cheddar', 'mozzarella', 'parmesan', 'ricotta', 'mascarpone', 'dairy', 'feta', 'gouda',
+      'provolone', 'brie', 'asiago', 'pecorino', 'paneer', 'quark', 'skyr', 'dulce de leche', 'lactoglobulin'],
     except: ['(?:non[- ]dairy|dairy[- ]free|milk[- ]free|lactose[- ]free)',
       '(?:coconut|almond|soy|soya|oat|rice|cashew|hemp) ?(?:milk|cream|butter|yogurt|yoghurt)',
       '(?:peanut|cocoa|shea|nut|seed|sunflower|apple|mango|kokum) ?butter',
@@ -30,7 +32,7 @@ export const FOODS = [
   },
   {
     id: 'eggs', label: 'Eggs', tags: ['en:eggs', 'en:egg'],
-    words: ['egg', 'albumen', 'albumin', 'ovalbumin', 'mayonnaise', 'meringue'],
+    words: ['egg', 'albumen', 'albumin', 'ovalbumin', 'mayonnaise', 'meringue', 'aioli', 'lysozyme', 'eggnog'],
     except: ['egg[- ]free'],
   },
   {
@@ -45,19 +47,22 @@ export const FOODS = [
   },
   {
     id: 'soy', label: 'Soy', tags: ['en:soybeans', 'en:soya', 'en:soy'],
-    words: ['soy', 'soya', 'soybean', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari'],
+    words: ['soy', 'soya', 'soybean', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari', 'shoyu', 'natto', 'okara', 'yuba',
+      'textured vegetable protein'],
     except: ['soya?[- ]free'],
   },
   {
     id: 'fish', label: 'Fish', tags: ['en:fish'],
     words: ['fish', 'anchovy', 'anchovies', 'salmon', 'tuna', 'cod', 'haddock', 'pollock', 'tilapia', 'sardine',
-      'mackerel', 'herring', 'trout', 'halibut'],
+      'mackerel', 'herring', 'trout', 'halibut', 'sprat', 'bass', 'snapper', 'grouper', 'flounder', 'perch', 'mahi mahi',
+      'catfish', 'swordfish', 'whitefish', 'monkfish', 'eel', 'bonito', 'caviar', 'roe', 'surimi'],
     except: [],
   },
   {
     id: 'shellfish', label: 'Shellfish', tags: ['en:crustaceans', 'en:molluscs', 'en:shellfish'],
     words: ['shellfish', 'crustacean', 'mollusc', 'mollusk', 'shrimp', 'prawn', 'crab', 'lobster', 'crayfish',
-      'krill', 'clam', 'mussel', 'oyster', 'scallop', 'squid', 'octopus'],
+      'krill', 'clam', 'mussel', 'oyster', 'scallop', 'squid', 'octopus',
+      'calamari', 'cuttlefish', 'langoustine', 'abalone', 'conch'],
     except: ['oyster mushrooms?'],
   },
   {
@@ -68,7 +73,8 @@ export const FOODS = [
     id: 'meat', label: 'Meat', tags: ['en:meat', 'en:poultry', 'en:beef', 'en:pork', 'en:chicken'],
     words: ['meat', 'beef', 'pork', 'chicken', 'turkey', 'poultry', 'lamb', 'mutton', 'veal', 'ham', 'bacon',
       'sausage', 'duck', 'goose', 'venison', 'bison', 'pepperoni', 'salami', 'prosciutto', 'pancetta', 'chorizo',
-      'liver', 'lard', 'tallow', 'suet', 'gelatin', 'gelatine', 'collagen', 'bone broth'],
+      'liver', 'lard', 'tallow', 'suet', 'gelatin', 'gelatine', 'collagen', 'bone broth', 'brisket', 'pastrami', 'bologna',
+      'mortadella', 'bratwurst', 'kielbasa', 'andouille', 'bresaola', 'rabbit', 'animal fat'],
     except: ['(?:vegan|vegetarian|veggie|plant[- ]based|meatless|imitation) (?:meat|beef|pork|chicken|turkey|ham|bacon|sausage)s?',
       'meat[- ]free'],
   },
@@ -101,12 +107,12 @@ export const foodFor = (word) => FOODS.find((f) => [f.label.toLowerCase(), ...(f
 const food = (id) => FOODS.find((f) => f.id === id);
 const MEAT = food('meat');
 const meat = {
-  words: [...MEAT.words, 'brisket', 'pastrami', 'bologna', 'mortadella', 'bratwurst', 'rabbit', 'animal fat', 'pepsin'],
+  words: [...MEAT.words, 'pepsin'],
   tags: MEAT.tags,
   except: [...MEAT.except, 'fish gelatine?'],
 };
 const seafood = {
-  words: [...food('fish').words, ...food('shellfish').words, 'surimi', 'caviar', 'roe', 'bonito', 'eel', 'calamari', 'isinglass', 'fish gelatin', 'fish gelatine'],
+  words: [...food('fish').words, ...food('shellfish').words, 'isinglass', 'fish gelatin', 'fish gelatine'],
   tags: [...food('fish').tags, ...food('shellfish').tags],
   except: food('shellfish').except,
 };
@@ -137,8 +143,20 @@ export const DIETS = [
 ];
 export const dietFor = (word) => DIETS.find((d) => d.label.toLowerCase() === word.toLowerCase());
 
+// Blanks "may contain ..." sentences: shared equipment does not break a diet.
+// Inside brackets the phrase names real alternatives ("oil (may contain beef fat)"), so that stays.
+const withoutTraces = (text) => text.replace(
+  /(?:may (?:also )?contain|(?:made|produced|processed|manufactured|packaged) (?:in|on)\b)[^.;]*/gi,
+  (m, at) => {
+    const before = text.slice(0, at);
+    const open = (before.match(/[([]/g) ?? []).length > (before.match(/[)\]]/g) ?? []).length;
+    return open ? m : ';'.repeat(m.length);
+  },
+);
+
 /** One diet against one product: { no: ranges per text, tagged } or { unknown } or {} when it fits. */
-function checkDiet(diet, { texts, tags, allergens, product, readable }) {
+function checkDiet(diet, { texts: full, tags, allergens, product, readable }) {
+  const texts = full.map(withoutTraces);
   const labelled = (product.labels_tags ?? []).some((t) => diet.labels.test(t));
   const analysis = product.ingredients_analysis_tags ?? [];
   const ranges = texts.map((t) => diet.no.flatMap((n) => findMatches(t, n.words, n.except)));
