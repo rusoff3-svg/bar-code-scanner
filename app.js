@@ -1,4 +1,4 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, evaluate, foodFor, productCodes } from './rules.js?v=12';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=13';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -202,7 +202,10 @@ async function lookup(codes) {
   return null;
 }
 
-const titleOf = (p) => p.product_name?.trim() || 'Unnamed product';
+// Items added from a photo that the database can't name; the person names them.
+const isOwn = (p) => Boolean(p?.scanned && (p.scanned.own || p.code?.startsWith(LABEL)));
+const ownName = (p) => (p?.product_name === 'Scanned ingredients' ? '' : p?.product_name ?? ''); // that was the old default
+const titleOf = (p) => (isOwn(p) ? ownName(p) || `Unnamed: ${p.ingredients_text_en.slice(0, 60)}` : p.product_name?.trim() || 'Unnamed product');
 const brandOf = (p) => [p.brands?.split(',')[0].trim(), p.quantity?.trim().replace(/\s+[e℮]$/, '')].filter(Boolean).join(' · ');
 
 // `saved` is the copy kept in History, used when there is no connection.
@@ -251,6 +254,7 @@ function judge(product, code, tab) {
     grade: product.nutriscore_grade,
     tab,
   });
+  if (isOwn(product)) showOwn(product, code);
   if (product.scanned?.other) $('footnote').textContent = 'This isn’t a food label. Kiki’s is made for food, so check the package.';
   else if (product.scanned && verdict !== 'unknown') $('footnote').textContent = 'Read from your photo. Compare it with the package.';
   if (!readable || (product.scanned && verdict === 'unknown')) offerPhoto({ code, product });
@@ -261,9 +265,59 @@ function judge(product, code, tab) {
 const LABEL = 'label-'; // history code for things without a barcode
 const TESSERACT = new URL('vendor/tesseract/', document.baseURI).href;
 const CLEAR = 60; // below this confidence the text missed ingredients in tests on real labels
+const MAX_DOUBTFUL = 0.15; // well-read real labels had up to 14% doubtful words, poorly read ones 20% or more
 let target = {}; // what the photo is for: { code, product }, or {} without a barcode
 let readText = null; // { text, clear } as first read, to tell whether the person corrected it
 let photoUrl = '';
+let thumb = ''; // small copy of the label photo, shown until there is one of the package
+
+function shrink(img, max) {
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = el('canvas', { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+const thumbnail = (img) => shrink(img, 240).toDataURL('image/jpeg', 0.7);
+
+// Name and package photo for items the database doesn't know. Kept in History on this phone.
+let own = null; // { code, product } on screen
+function showOwn(product, code) {
+  own = { code, product };
+  $('product').hidden = true;
+  $('own-name').value = ownName(product);
+  $('own-name').hidden = false;
+  $('own-photo').hidden = false;
+  $('own-photo').classList.toggle('empty', !product.scanned.front);
+  $('own-image').hidden = !product.scanned.photo;
+  if (product.scanned.photo) $('own-image').src = product.scanned.photo;
+  fitIngredients();
+}
+
+function updateOwn({ code, product }, changes, scanned = {}) {
+  Object.assign(product, changes);
+  product.scanned = { ...product.scanned, ...scanned };
+  write(HISTORY_KEY, loadHistory().map((i) => (i.code === code ? { ...i, product } : i)));
+}
+
+$('own-name').addEventListener('input', () => updateOwn(own, { product_name: $('own-name').value.trim() }));
+$('own-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('own-photo').addEventListener('click', () => { $('own-file').value = ''; $('own-file').click(); });
+$('own-file').addEventListener('change', async ({ target: input }) => {
+  const item = own;
+  if (!input.files[0]) return;
+  const url = URL.createObjectURL(input.files[0]);
+  try {
+    const img = el('img', { src: url });
+    await img.decode();
+    updateOwn(item, {}, { photo: thumbnail(img), front: true });
+    if (own === item && !$('result').hidden) showOwn(item.product, item.code);
+  } catch (err) {
+    console.error(err);
+    $('footnote').textContent = 'Couldn’t use that photo. Try again.';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
 
 function offerPhoto(item) {
   target = item;
@@ -276,10 +330,12 @@ function openLabel(item) {
   stopCamera();
   target = item;
   readText = null;
+  thumb = '';
   const before = item.product?.scanned ? item.product : null; // reopened to fix the words
   $('label-text').value = before?.ingredients_text_en ?? '';
-  $('label-name').value = '';
-  $('label-name').hidden = Boolean(item.product?.product_name);
+  const named = item.product && !isOwn(item.product) && item.product.product_name;
+  $('label-name').value = named ? '' : ownName(item.product);
+  $('label-name').hidden = Boolean(named);
   $('label-photo').hidden = true;
   if (before) readText = { text: before.ingredients_text_en, clear: before.scanned.clear, other: before.scanned.other };
   $('label-status').textContent = before ? 'Fix the words below, or take a new photo.' : 'Fill the photo with the ingredient list, in good light. Or type it below.';
@@ -312,9 +368,8 @@ async function readPhoto(file) {
     img.src = photoUrl;
     img.hidden = false;
     await img.decode();
-    const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = el('canvas', { width: Math.round(img.naturalWidth * scale), height: Math.round(img.naturalHeight * scale) });
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const canvas = shrink(img, 2000);
+    thumb = thumbnail(img);
     if (!window.Tesseract) await loadScript(`${TESSERACT}tesseract.min.js`);
     worker = await window.Tesseract.createWorker('eng', 1, {
       workerPath: `${TESSERACT}worker.min.js`,
@@ -324,11 +379,16 @@ async function readPhoto(file) {
       logger: (m) => { if (m.status === 'recognizing text') status(`Reading… ${Math.round(m.progress * 100)}%`); },
     });
     if (mine !== session) return;
-    const { data } = await worker.recognize(canvas, { rotateAuto: true });
+    const { data } = await worker.recognize(canvas, { rotateAuto: true }, { text: true, blocks: true });
     if (mine !== session) return;
-    readText = { text: cleanLabel(data.text), clear: data.confidence >= CLEAR, other: DRUG_LABEL.test(data.text) };
+    const read = (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).flatMap((l) => l.words)
+      .map((w) => [w.text, w.confidence]);
+    const text = cleanLabel(data.text);
+    const unsure = doubtful(text, read);
+    readText = { text, clear: data.confidence >= CLEAR && unsure.share <= MAX_DOUBTFUL, other: DRUG_LABEL.test(data.text) };
     $('label-text').value = readText.text;
     status(!readText.text ? 'No words found. Try again, closer and in better light.'
+      : readText.clear && unsure.words.length ? `Compare this with the package. Not sure about: ${unsure.words.slice(0, 4).join(', ')}`
       : readText.clear ? 'Compare this with the package and fix any mistakes.'
         : 'Hard to read. Take it again, closer and in better light, or fix the words below.');
   } catch (err) {
@@ -352,16 +412,23 @@ $('label-form').addEventListener('submit', (e) => {
     return;
   }
   const code = target.code ?? `${LABEL}${Date.now()}`;
+  const named = target.product && !isOwn(target.product) && target.product.product_name;
+  const front = target.product?.scanned?.front;
   const product = {
     ...target.product,
     code,
-    product_name: target.product?.product_name || $('label-name').value.trim() || 'Scanned ingredients',
+    product_name: named || $('label-name').value.trim(),
     ingredients_text: '',
     ingredients_text_en: text,
     ingredients_tags: [],
     ingredients_analysis_tags: [],
     // Correcting or typing the words means the person has read them.
-    scanned: { clear: !readText || readText.clear || text !== readText.text, other: Boolean(readText?.other) },
+    scanned: {
+      clear: !readText || readText.clear || text !== readText.text,
+      other: Boolean(readText?.other),
+      own: !named,
+      ...(!named && { front, photo: (front && target.product.scanned.photo) || thumb || target.product?.scanned?.photo }),
+    },
   };
   remember(code, product);
   judge(product, code, 'scan');
@@ -496,6 +563,8 @@ function showResult({ verdict, title, brand, headline = [], reasons, photo, code
   $('icon').firstElementChild.setAttribute('d', icon);
   $('verdict').textContent = spoken;
   $('product').textContent = title;
+  $('product').hidden = false;
+  for (const id of ['own-name', 'own-photo']) $(id).hidden = true;
   $('brand').textContent = brand;
   $('brand').hidden = !brand;
   $('headline').hidden = !headline.length;

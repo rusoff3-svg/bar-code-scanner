@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanLabel, evaluate, expandUpcE, foodFor, misread, productCodes, splitIngredients } from '../rules.js';
+import { cleanLabel, doubtful, evaluate, expandUpcE, foodFor, misread, productCodes, splitIngredients } from '../rules.js';
 
 const en = (text, extra = {}) => ({ lang: 'en', ingredients_text: text, ...extra });
 const verdict = (product, ...foods) => evaluate(product, { foods }).verdict;
@@ -185,4 +185,8 @@ test('drug-style labels keep only the ingredient lists', () => {
   assert.equal(text, 'Sodium monofluorophosphate 0.76%. sorbitol, water, hydrated silica, glycerin, flavor. Contains milk protein');
   const list = cleanLabel(raw.replace(' Contains milk protein.', ''));
   assert.equal(evaluate(en(list, { scanned: { clear: true } }), { foods: ['meat', 'pork', 'sulfites'] }).verdict, 'go');
+});
+test('doubtful words from a photo', () => {
+  assert.deepEqual(doubtful('sugar, whzx, salt', [['sugar,', 95], ['whzx,', 20], ['salt', 90], ['Warnings', 5]]), { words: ['whzx,'], share: 1 / 3 });
+  assert.equal(doubtful('sugar', []).share, 1);
 });

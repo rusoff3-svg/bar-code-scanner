@@ -299,6 +299,15 @@ export function cleanLabel(raw) {
   return text.trim();
 }
 
+/** Words of the cleaned text the reader was unsure of. `read` is [[word, confidence 0-100], ...]. */
+export function doubtful(text, read) {
+  const parts = (t) => t.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+  const kept = new Set(parts(text));
+  const used = read.filter(([word]) => parts(word).some((p) => kept.has(p)));
+  const words = used.filter(([, confidence]) => confidence < 60).map(([word]) => word);
+  return { words: [...new Set(words)], share: used.length ? words.length / used.length : 1 };
+}
+
 // Real words one letter away from a food word, so not a sign of misreading.
 const LOOKALIKES = set('batter bitter better butler muscle bases basis basic beans creamy cheesy buttery nutty salty wheats lambs hams');
 const oneApart = (a, b) => {

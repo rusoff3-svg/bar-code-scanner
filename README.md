@@ -5,7 +5,7 @@ Phone web app: choose the foods you avoid, scan a barcode, get a full-screen ans
 - **Green ✓:** none of your avoided foods were found
 - **Red ✕:** an avoided food is listed, or "may contain" it
 - Every result shows the product photo and ingredient list when available, with avoided words highlighted; a written reason appears only when there is nothing to highlight
-- **No barcode, or no ingredients on file:** photograph the ingredient list; the words are read on the phone (Tesseract), shown for correction, then checked. A poor photo or a word that looks like a misread avoided food is never green
+- **No barcode, or no ingredients on file:** photograph the ingredient list; the words are read on the phone (Tesseract), shown for correction, then checked. A poor photo or a word that looks like a misread avoided food is never green. Items the database cannot name get a name field and a package photo, kept in History on the phone
 - **Diets:** kosher and halal are green only with that label on file, red on a clear conflict, otherwise yellow; vegan, vegetarian and pescatarian are judged from the ingredients
 - **Food score:** the product's Nutri-Score, A (best) to E (worst), when the database has one; it never changes the color
 - **Yellow ?:** product or ingredients missing from the database; never shown as green
