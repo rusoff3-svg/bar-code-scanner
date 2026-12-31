@@ -84,11 +84,49 @@ export const LEVELS = [
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function findWord(text, words, except = []) {
-  let t = ` ${text.toLowerCase().replace(/[’`]/g, "'").replace(/[_*]/g, '')} `;
-  for (const e of except) t = t.replace(new RegExp(`(?<![\\p{L}])${e}(?![\\p{L}])`, 'gu'), ' ; ');
-  const re = new RegExp(`(?<![\\p{L}])(?:${words.map(escapeRe).join('|')})(?:s|es)?(?![\\p{L}])`, 'u');
-  return t.match(re)?.[0] ?? null;
+// Drops the _ and * marks the database uses for allergens and footnotes.
+const clean = (text) => text.replace(/[_*]/g, '').replace(/[’`]/g, "'").trim();
+
+/** Every match in `text` as [start, end]. Exceptions are masked, keeping positions unchanged. */
+function findMatches(text, words, except = []) {
+  let t = text;
+  for (const e of except) {
+    t = t.replace(new RegExp(`(?<![\\p{L}])${e}(?![\\p{L}])`, 'giu'), (m) => ';'.repeat(m.length));
+  }
+  const re = new RegExp(`(?<![\\p{L}])(?:${words.map(escapeRe).join('|')})(?:s|es)?(?![\\p{L}])`, 'giu');
+  return [...t.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
+}
+
+/** Splits an ingredient text into items, each a list of { text, hit } pieces for display. */
+export function splitIngredients(text, ranges = []) {
+  const items = [];
+  let depth = 0;
+  let start = 0;
+  const push = (end) => {
+    const pieces = [];
+    for (let i = start; i < end; i += 1) {
+      const hit = ranges.some(([a, b]) => i >= a && i < b);
+      if (pieces.at(-1)?.hit === hit) pieces.at(-1).text += text[i];
+      else pieces.push({ text: text[i], hit });
+    }
+    if (pieces.length) {
+      pieces[0].text = pieces[0].text.trimStart();
+      pieces.at(-1).text = pieces.at(-1).text.replace(/[\s.]+$/, '');
+    }
+    const kept = pieces.filter((p) => p.text);
+    if (kept.length) items.push(kept);
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    if ('([{'.includes(text[i])) depth += 1;
+    else if (')]}'.includes(text[i])) depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      const decimal = text[i] === ',' && /\d/.test(text[i - 1] ?? '') && /\d/.test(text[i + 1] ?? '');
+      const sentence = text[i] === '.' && /^\s+\p{L}/u.test(text.slice(i + 1));
+      if ((',;\n'.includes(text[i]) && !decimal) || sentence) { push(i); start = i + 1; }
+    }
+  }
+  push(text.length);
+  return items;
 }
 
 // The database's language field is often wrong, so the text itself has to look English.
@@ -130,17 +168,19 @@ function nutrient(product, id) {
 
 /**
  * settings: { foods: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
- * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[] }
+ * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
+ *             ingredients: { text, hit }[][] }
  */
 export function evaluate(product, settings) {
   const avoid = [];
   const unknown = [];
-  const texts = [product.ingredients_text_en, product.ingredients_text].filter((t) => t && t.trim());
+  const texts = [product.ingredients_text_en, product.ingredients_text].map((t) => clean(t ?? '')).filter(Boolean);
+  const hits = texts.map(() => []);
   // Word lists are English, so "nothing found" only means something for English text.
   const readable = texts.some(looksEnglish);
   const allergens = product.allergens_tags ?? [];
   const traces = product.traces_tags ?? [];
-  const ingredients = product.ingredients_tags ?? [];
+  const ingredientTags = product.ingredients_tags ?? [];
   const missing = texts.length ? 'can’t read the ingredient list on file' : 'no ingredient list on file';
 
   const checks = [
@@ -148,9 +188,15 @@ export function evaluate(product, settings) {
     ...(settings.custom ?? []).map((w) => ({ label: w, tags: [], words: [w.toLowerCase()], except: [] })),
   ];
   for (const { label, tags, words, except } of checks) {
-    const word = texts.map((t) => findWord(t, words, except)).find(Boolean);
-    if (word) avoid.push(`${label}: lists “${word}”`);
-    else if (tags.some((t) => allergens.includes(t) || ingredients.includes(t))) avoid.push(`${label}: contains it`);
+    const found = new Set();
+    texts.forEach((t, i) => {
+      for (const range of findMatches(t, words, except)) {
+        hits[i].push(range);
+        found.add(t.slice(...range).toLowerCase());
+      }
+    });
+    if (found.size) avoid.push(`${label}: lists ${[...found].map((w) => `“${w}”`).join(', ')}`);
+    else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) avoid.push(`${label}: contains it`);
     else if (tags.some((t) => traces.includes(t))) avoid.push(`${label}: may contain traces`);
     else if (!readable) unknown.push(`${label}: ${missing}`);
   }
@@ -168,7 +214,10 @@ export function evaluate(product, settings) {
 
   const chosen = checks.length || LEVELS.some((l) => settings[l.id]);
   const verdict = avoid.length ? 'nogo' : unknown.length || !chosen ? 'unknown' : 'go';
-  return { verdict, avoid, unknown };
+  // Show the text that explains the answer: one with matches, else one in English, else whatever exists.
+  const shown = [hits.findIndex((h) => h.length), texts.findIndex(looksEnglish), 0].find((i) => i >= 0);
+  const ingredients = texts.length ? splitIngredients(texts[shown], hits[shown]) : [];
+  return { verdict, avoid, unknown, ingredients };
 }
 
 export function validCheckDigit(code) {

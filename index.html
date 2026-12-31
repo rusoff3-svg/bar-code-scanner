@@ -42,10 +42,17 @@
   </main>
 
   <main id="result" hidden>
-    <div id="icon" aria-hidden="true"></div>
-    <h1 id="verdict" tabindex="-1"></h1>
+    <div class="answer">
+      <div id="icon" aria-hidden="true"></div>
+      <h1 id="verdict" tabindex="-1"></h1>
+    </div>
+    <img id="photo" alt="" hidden>
     <p id="product"></p>
     <ul id="reasons"></ul>
+    <section id="ingredients">
+      <h2>Ingredients</h2>
+      <ul id="ingredient-list"></ul>
+    </section>
     <p id="footnote" class="note"></p>
     <button id="next" type="button" class="primary">Scan next item</button>
   </main>

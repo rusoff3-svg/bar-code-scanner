@@ -1,7 +1,7 @@
 import { FOODS, LEVELS, evaluate, productCodes } from './rules.js';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
-const FIELDS = ['product_name', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
+const FIELDS = ['image_front_url', 'product_name', 'brands', 'ingredients_text', 'ingredients_text_en', 'ingredients_tags',
   'allergens_tags', 'traces_tags', 'categories_tags', 'nutriments'].join(',');
 const SETTINGS_KEY = 'avoid-settings';
 
@@ -187,9 +187,9 @@ async function check(codes) {
     showResult('unknown', `Barcode ${codes[0]}`, ['This product isn’t in the database.']);
     return;
   }
-  const { verdict, avoid, unknown } = evaluate(product, settings);
+  const { verdict, avoid, unknown, ingredients } = evaluate(product, settings);
   const name = [product.brands?.split(',')[0], product.product_name].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
-  showResult(verdict, name, verdict === 'go' ? [`Passed: ${chosenLabels().join(', ')}`] : verdict === 'nogo' ? avoid : unknown);
+  showResult(verdict, name, verdict === 'go' ? [`Passed: ${chosenLabels().join(', ')}`] : verdict === 'nogo' ? avoid : unknown, product.image_front_url, ingredients);
 }
 
 const SCREENS = {
@@ -198,18 +198,27 @@ const SCREENS = {
   unknown: ['?', 'CHECK LABEL', 'Not enough information for a go or no go. Read the package.'],
 };
 
-function showResult(verdict, name, reasons) {
+function showResult(verdict, name, reasons, photo = '', ingredients = []) {
   const [icon, title, note] = SCREENS[verdict];
   $('icon').textContent = icon;
   $('verdict').textContent = title;
   $('product').textContent = name;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
+  $('photo').hidden = true; // shown once loaded, so a slow or missing photo never delays the answer
+  $('photo').removeAttribute('src');
+  $('photo').alt = `Photo of ${name}`;
+  if (photo?.startsWith('https://')) $('photo').src = photo;
+  $('ingredients').hidden = !ingredients.length;
+  $('ingredient-list').replaceChildren(...ingredients.map((pieces) => el('li',
+    { className: pieces.some((p) => p.hit) ? 'bad' : '' },
+    ...pieces.map((p) => (p.hit ? el('mark', { textContent: p.text }) : p.text)))));
   show('result', verdict);
   $('verdict').focus();
   navigator.vibrate?.(verdict === 'go' ? 80 : [200, 100, 200]);
 }
 
+$('photo').addEventListener('load', () => { $('photo').hidden = false; });
 $('edit').addEventListener('click', openSetup);
 $('next').addEventListener('click', openScan);
 document.addEventListener('visibilitychange', () => {

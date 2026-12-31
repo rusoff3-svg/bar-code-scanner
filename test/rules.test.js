@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, expandUpcE, productCodes } from '../rules.js';
+import { evaluate, expandUpcE, productCodes, splitIngredients } from '../rules.js';
 
 const en = (text, extra = {}) => ({ lang: 'en', ingredients_text: text, ...extra });
 const verdict = (product, ...foods) => evaluate(product, { foods }).verdict;
@@ -62,4 +62,13 @@ test('text in another language is never green, even if labelled English', () => 
   }
   assert.equal(verdict({ lang: 'la', ingredients_text: 'Corn starch, sugar, salt' }, 'gluten'), 'go');
   assert.equal(verdict(en('water'), 'gluten'), 'go');
+});
+test('ingredient list highlights every avoided word, and only those', () => {
+  const p = en('Sugar, cocoa butter, _MILK_ chocolate (sugar, whey), oil 8,5%. Contains: milk.');
+  const r = evaluate(p, { foods: ['dairy'] });
+  assert.deepEqual(r.ingredients.map((i) => i.map((x) => (x.hit ? `[${x.text}]` : x.text)).join('')),
+    ['Sugar', 'cocoa butter', '[MILK] chocolate (sugar, [whey])', 'oil 8,5%', 'Contains: [milk]']);
+  assert.deepEqual(r.avoid, ['Dairy: lists “milk”, “whey”']);
+  assert.deepEqual(evaluate({}, { foods: ['dairy'] }).ingredients, []);
+  assert.deepEqual(splitIngredients('salt, , '), [[{ text: 'salt', hit: false }]]);
 });
