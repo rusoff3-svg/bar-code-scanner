@@ -3,8 +3,8 @@
 Phone web app: choose the foods you avoid, scan a barcode, get a full-screen answer.
 
 - **Green – GO:** none of your avoided foods were found
-- **Red – NO GO:** an avoided food is listed, or "may contain" it; the reason is shown
-- Every result shows the product photo and ingredient list when available, with avoided words highlighted
+- **Red – NO GO:** an avoided food is listed, or "may contain" it
+- Every result shows the product photo and ingredient list when available, with avoided words highlighted; a written reason appears only when there is nothing to highlight
 - **Yellow – CHECK LABEL:** product or ingredients missing from the database; never shown as green
 
 ## Run

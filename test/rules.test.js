@@ -72,3 +72,13 @@ test('ingredient list highlights every avoided word, and only those', () => {
   assert.deepEqual(evaluate({}, { foods: ['dairy'] }).ingredients, []);
   assert.deepEqual(splitIngredients('salt, , '), [[{ text: 'salt', hit: false }]]);
 });
+test('notes keep only the reasons that no highlight shows', () => {
+  const notes = (p, s) => evaluate(p, s).notes;
+  assert.deepEqual(notes(en('sugar, milk'), { foods: ['dairy'] }), []);
+  assert.deepEqual(notes(en('corn'), { foods: ['dairy'] }), []);
+  assert.deepEqual(notes(en('corn, milk', { traces_tags: ['en:gluten'], nutriments: { salt_100g: 2 } }),
+    { foods: ['dairy', 'gluten'], salt: 'high' }),
+  ['Gluten: may contain traces', 'Salt: 2 g per 100 (your limit 1.5 g)']);
+  assert.deepEqual(notes({ ingredients_text_en: 'sugar, milk', ingredients_text: 'sugar, wheat' }, { foods: ['dairy', 'gluten'] }),
+    ['Gluten: lists “wheat”']);
+});

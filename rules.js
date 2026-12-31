@@ -169,13 +169,15 @@ function nutrient(product, id) {
 /**
  * settings: { foods: string[], salt: ''|'strict'|'high', sugar: ''|'strict'|'high', custom: string[] }
  * returns:  { verdict: 'go'|'nogo'|'unknown', avoid: string[], unknown: string[],
- *             ingredients: { text, hit }[][] }
+ *             ingredients: { text, hit }[][], notes: string[] }
+ * `notes` are the `avoid` reasons that no highlighted ingredient shows.
  */
 export function evaluate(product, settings) {
   const avoid = [];
   const unknown = [];
   const texts = [product.ingredients_text_en, product.ingredients_text].map((t) => clean(t ?? '')).filter(Boolean);
   const hits = texts.map(() => []);
+  const listed = []; // { reason, inTexts } for reasons that come from ingredient words
   // Word lists are English, so "nothing found" only means something for English text.
   const readable = texts.some(looksEnglish);
   const allergens = product.allergens_tags ?? [];
@@ -189,14 +191,19 @@ export function evaluate(product, settings) {
   ];
   for (const { label, tags, words, except } of checks) {
     const found = new Set();
+    const inTexts = new Set();
     texts.forEach((t, i) => {
       for (const range of findMatches(t, words, except)) {
         hits[i].push(range);
+        inTexts.add(i);
         found.add(t.slice(...range).toLowerCase());
       }
     });
-    if (found.size) avoid.push(`${label}: lists ${[...found].map((w) => `“${w}”`).join(', ')}`);
-    else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) avoid.push(`${label}: contains it`);
+    if (found.size) {
+      const reason = `${label}: lists ${[...found].map((w) => `“${w}”`).join(', ')}`;
+      avoid.push(reason);
+      listed.push({ reason, inTexts });
+    } else if (tags.some((t) => allergens.includes(t) || ingredientTags.includes(t))) avoid.push(`${label}: contains it`);
     else if (tags.some((t) => traces.includes(t))) avoid.push(`${label}: may contain traces`);
     else if (!readable) unknown.push(`${label}: ${missing}`);
   }
@@ -217,7 +224,9 @@ export function evaluate(product, settings) {
   // Show the text that explains the answer: one with matches, else one in English, else whatever exists.
   const shown = [hits.findIndex((h) => h.length), texts.findIndex(looksEnglish), 0].find((i) => i >= 0);
   const ingredients = texts.length ? splitIngredients(texts[shown], hits[shown]) : [];
-  return { verdict, avoid, unknown, ingredients };
+  const highlighted = new Set(listed.filter((l) => l.inTexts.has(shown)).map((l) => l.reason));
+  const notes = avoid.filter((r) => !highlighted.has(r));
+  return { verdict, avoid, unknown, ingredients, notes };
 }
 
 export function validCheckDigit(code) {

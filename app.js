@@ -187,9 +187,9 @@ async function check(codes) {
     showResult('unknown', `Barcode ${codes[0]}`, ['This product isn’t in the database.']);
     return;
   }
-  const { verdict, avoid, unknown, ingredients } = evaluate(product, settings);
+  const { verdict, unknown, ingredients, notes } = evaluate(product, settings);
   const name = [product.brands?.split(',')[0], product.product_name].filter(Boolean).join(' – ') || `Barcode ${codes[0]}`;
-  showResult(verdict, name, verdict === 'go' ? [`Passed: ${chosenLabels().join(', ')}`] : verdict === 'nogo' ? avoid : unknown, product.image_front_url, ingredients);
+  showResult(verdict, name, verdict === 'unknown' ? unknown : notes, product.image_front_url, ingredients);
 }
 
 const SCREENS = {
@@ -203,6 +203,7 @@ function showResult(verdict, name, reasons, photo = '', ingredients = []) {
   $('icon').textContent = icon;
   $('verdict').textContent = title;
   $('product').textContent = name;
+  $('reasons').hidden = !reasons.length;
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
   $('photo').hidden = true; // shown once loaded, so a slow or missing photo never delays the answer
