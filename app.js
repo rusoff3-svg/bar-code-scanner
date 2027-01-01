@@ -1,5 +1,5 @@
-import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=18';
-import { straighten, tidyLines } from './photo.js?v=18';
+import { DIETS, DRUG_LABEL, FOODS, LEVELS, cleanLabel, dietFor, doubtful, evaluate, foodFor, productCodes } from './rules.js?v=19';
+import { straighten, tidyLines } from './photo.js?v=19';
 
 const API = 'https://world.openfoodfacts.org/api/v2/product/';
 const PHOTO_ARCHIVE = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
@@ -210,7 +210,7 @@ async function lookup(codes) {
 // The food database has no ingredients for about half of US products, so the USDA's list fills in. It is part of this
 // site, split by barcode into small pieces (see tools/build-usda.py), and works without a key or a limit.
 const USDA = new URL('usda/', document.baseURI).href;
-const USDA_VERSION = '2026-04';
+const USDA_VERSION = '2026-10';
 let usdaIndex = null;
 
 async function usdaFile(name) {
@@ -237,7 +237,7 @@ async function usdaLookup(codes) {
     const { body } = await usdaFile(`${piece}.gz`);
     const found = (await new Response(body.pipeThrough(new DecompressionStream('gzip'))).json())[key];
     if (!found) continue;
-    const [name, brand, text, date, kcal, sugar, sodium, fat] = found;
+    const [name, brand, text, date, kcal, sugar, sodium, fat, repaired] = found;
     const amounts = { 'energy-kcal_100g': kcal, sugars_100g: sugar, salt_100g: sodium === null ? null : +((sodium * 2.5) / 1000).toFixed(3), fat_100g: fat };
     return {
       code,
@@ -246,9 +246,19 @@ async function usdaLookup(codes) {
       ingredients_text_en: text,
       nutriments: Object.fromEntries(Object.entries(amounts).filter(([, v]) => v !== null)),
       usda: date,
+      ...(repaired && { unsure: true }), // barcode was incomplete in the USDA's list, so it may be another product
     };
   }
   return null;
+}
+
+const PLAIN = new Set(['organic', 'natural', 'original', 'premium', 'classic', 'with', 'and', 'the', 'free', 'style', 'flavored', 'flavor', 'fresh']);
+
+/** Whether two names clearly describe the same product: most of the shorter one's telling words are in the other. */
+function sameName(a, b) {
+  const words = (t) => new Set((t.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !PLAIN.has(w)).map((w) => w.slice(0, 5)));
+  const [few, many] = [words(a), words(b)].sort((x, y) => x.size - y.size);
+  return few.size > 0 && [...few].filter((w) => many.has(w)).length > few.size / 2;
 }
 
 /** The database's entry, if any, with the ingredients and anything else it lacks from the USDA. */
@@ -278,7 +288,8 @@ async function check(codes, { tab = 'scan', saved } = {}) {
   const problem = (title, reason) => showResult({ verdict: 'unknown', title, brand: `Barcode ${codes[0]}`, reasons: [reason], tab });
   const isReadable = (p) => Boolean(p && evaluate(p, settings).readable);
   // Ingredients read from a photo earlier, for when the database has none.
-  const own = loadHistory().find((i) => i.code === codes[0] && i.product?.scanned)?.product;
+  const past = loadHistory().find((i) => i.code === codes[0])?.product;
+  const own = past?.scanned ? past : null;
   let product = null;
   let failed = false;
   if (codes[0].startsWith(LABEL)) product = own;
@@ -296,10 +307,16 @@ async function check(codes, { tab = 'scan', saved } = {}) {
       else {
         const usda = await usdaLookup(codes).catch((err) => { console.error(err); return null; });
         if (mine !== session) return;
-        if (usda) product = withUsda(product, usda);
+        const sure = !usda?.unsure || (saved ?? past)?.confirmed || (product?.product_name && sameName(product.product_name, usda.product_name));
+        if (usda && sure) product = { ...withUsda(product, usda), unsure: false, confirmed: true };
+        else if (usda && !product?.product_name) {
+          remember(codes[0], product);
+          askFirst(withUsda(product, usda), codes[0], tab);
+          return;
+        }
       }
     }
-    if (product !== own && (product || !failed)) remember(codes[0], product);
+    if (!(own && product === own) && (product || !failed)) remember(codes[0], product);
   }
   if (!product && failed) {
     problem('Couldn’t check this item', 'Couldn’t reach the food database. Check your connection and try again.');
@@ -314,12 +331,29 @@ async function check(codes, { tab = 'scan', saved } = {}) {
   judge(product, codes[0], tab);
 }
 
+// The barcode may belong to another product, so the person compares the name first.
+let asking = null;
+function askFirst(product, code, tab) {
+  asking = { product, code, tab };
+  showResult({ verdict: 'unknown', title: titleOf(product), brand: brandOf(product), reasons: ['Is this your item? This barcode’s record isn’t certain.'], tab });
+  $('footnote').textContent = 'If the name is different, scan the ingredient list instead.';
+  offerPhoto({ code });
+  $('confirm').hidden = false;
+  fitIngredients();
+}
+$('confirm').addEventListener('click', () => {
+  const { code, tab } = asking;
+  const product = { ...asking.product, unsure: false, confirmed: true };
+  remember(code, product);
+  judge(product, code, tab);
+});
+
 function judge(product, code, tab) {
   const { readable, verdict, unknown, ingredients, notes, headline } = evaluate(product, settings);
   showResult({
     verdict,
     title: titleOf(product),
-    brand: brandOf(product),
+    brand: [brandOf(product), !readable && !code.startsWith(LABEL) && `Barcode ${code}`].filter(Boolean).join(' · '),
     headline,
     reasons: verdict === 'unknown' ? grouped(unknown) : notes,
     photo: product.image_front_url,
@@ -764,6 +798,7 @@ function showResult({ verdict, title, brand, headline = [], reasons, photo, code
   $('reasons').replaceChildren(...reasons.map((r) => el('li', { textContent: r })));
   $('footnote').textContent = note;
   $('read-label').hidden = true;
+  $('confirm').hidden = true;
   showNutrition(nutriments, grade);
   showPhoto(photo, code, title);
   showIngredients(ingredients);
@@ -805,8 +840,8 @@ function openHistory() {
   stopCamera();
   const items = loadHistory();
   $('history-list').replaceChildren(...items.map(({ code, at, product }) => {
-    const { verdict, headline } = product ? evaluate(product, settings) : { verdict: 'unknown', headline: [] };
-    const detail = [headline[0] ?? (product ? brandOf(product) : `Barcode ${code}`), when(at)].filter(Boolean).join(' · ');
+    const { verdict, headline, readable } = product ? evaluate(product, settings) : { verdict: 'unknown', headline: [] };
+    const detail = [headline[0] ?? (readable || code.startsWith(LABEL) ? brandOf(product) : `Barcode ${code}`), when(at)].filter(Boolean).join(' · ');
     const button = el('button', { type: 'button' }, badge(verdict), el('span', { className: 'item' },
       el('b', { textContent: product ? titleOf(product) : 'Product not found' }), el('small', { textContent: detail })));
     button.addEventListener('click', () => {
